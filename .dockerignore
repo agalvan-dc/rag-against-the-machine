@@ -1,0 +1,43 @@
+# Version control and local tooling
+.git
+.gitignore
+.github
+
+# Python environments and caches
+.venv
+venv
+__pycache__
+*.py[cod]
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+build
+dist
+*.egg-info
+
+# Generated data: mounted at runtime, never baked into the image
+data
+tools
+*.npy
+*.npz
+*.pkl
+*.sqlite
+*.sqlite3
+
+# Models and local caches
+.cache
+models
+*.bin
+*.safetensors
+*.gguf
+
+# Local configuration and temporary files
+.env
+.env.*
+*.log
+profile.out
+.DS_Store
+.idea
+.vscode

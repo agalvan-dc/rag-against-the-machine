@@ -1,0 +1,500 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-10-26",
+  "last_updated": "2026-10-26",
+  "project": {
+    "name": "rag-against-the-machine",
+    "title": "RAG against the machine",
+    "school": "42",
+    "version": "2.0",
+    "repository_root": "/home/agalvan-/Documents/rag-against-the-machine",
+    "primary_spec": "rag.md",
+    "language": "Python >= 3.10",
+    "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
+    "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
+    "current_phase": "planning",
+    "current_focus": "Documentación (THEORY, PLANNING, README), scaffolding, lock y configuración completados. Siguiente: liberar disco, uv sync real y Fase 1 (indexación).",
+    "implementation_started": false,
+    "scaffolding_done": true,
+    "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
+  },
+  "session_bootstrap": {
+    "read_order": [
+      "AGENTS.md",
+      "PROJECT_STATE.json",
+      "PLANNING.md (sección del milestone actual)",
+      "THEORY.md (sección concreta que se vaya a implementar)",
+      "rag.md (solo para verificar un requisito literal)"
+    ],
+    "rules_for_ai_sessions": [
+      "Antes de tocar código, localizar la tarea exacta en PLANNING.md y leer su criterio de aceptación.",
+      "Mantener el mandatory funcionando en todo momento; los bonus son flags opcionales y nunca deben romper el modo por defecto.",
+      "No hardcodear rutas, question_id, file_path ni respuestas. Todo entra por CLI o configuración.",
+      "No importar ni ejecutar la moulinette desde el código de src/.",
+      "Cada cambio de estado relevante debe actualizar status, decisions, next_actions y last_updated en este JSON.",
+      "Antes de cerrar una sesión, ejecutar make lint y los tests de la tarea; anotar el resultado en status.verification.",
+      "Los paths de fuente deben conservar el prefijo data/raw/vllm-0.10.1/ y compararse verbatim.",
+      "Ningún source recuperado puede medir más de 2000 caracteres (max_context_length de la moulinette)."
+    ]
+  },
+  "spec_digest": {
+    "pipeline": [
+      "Indexing: leer corpus, chunking específico por tipo, construir índice léxico persistente.",
+      "Retrieval: dada una pregunta, devolver top-k MinimalSource con file_path y rango de caracteres.",
+      "Augmenting: leer y empaquetar los spans en el contexto del modelo respetando el presupuesto de tokens.",
+      "Generating: Qwen/Qwen3-0.6B produce respuesta fundamentada en el contexto.",
+      "Evaluation: recall@k contra el dataset answered usando IoU >= 0.05."
+    ],
+    "hard_requirements": {
+      "python": ">=3.10",
+      "package_manager": "uv; el evaluador solo ejecuta uv sync",
+      "cli": "Python Fire, invocable como uv run python -m src <command>",
+      "progress": "tqdm en operaciones largas",
+      "validation": "pydantic v2 para los modelos de datos",
+      "model": "Qwen/Qwen3-0.6B (default). Otros modelos solo si todo sigue funcionando con Qwen3-0.6B.",
+      "chunking": "dos estrategias distintas: Python code chunking y Markdown/text chunking",
+      "lexical": "implementar TF-IDF o BM25 obligatoriamente",
+      "max_chunk_size": "CLI --max_chunk_size, default 2000; nunca superar 2000 caracteres por source",
+      "lint": "flake8 + mypy con los flags exactos del subject",
+      "docstrings": "PEP 257 en funciones y clases",
+      "resources": "context managers, try/except, sin crashes por traceback",
+      "readme": "inglés, con primera línea obligatoria y secciones exigidas"
+    },
+    "thresholds": {
+      "indexing_time": "<= 5 minutos para todo el corpus",
+      "retrieval_throughput": "<= 90 segundos para 200 preguntas",
+      "recall_at_5_docs": ">= 80%",
+      "recall_at_5_code": ">= 50%",
+      "max_source_length": 2000,
+      "iou_threshold": 0.05
+    },
+    "cli_contract": {
+      "index": "uv run python -m src index --max_chunk_size 2000 [--corpus_dir data/raw] [--index_dir data/processed]",
+      "search": "uv run python -m src search \"<query>\" --k <int>",
+      "search_dataset": "uv run python -m src search_dataset --dataset_path <json> --k <int> --save_directory <dir>",
+      "answer": "uv run python -m src answer \"<query>\" --k <int>",
+      "answer_dataset": "uv run python -m src answer_dataset --student_search_results_path <json> --save_directory <dir>",
+      "evaluate": "uv run python -m src evaluate --student_search_results_path <json> --dataset_path <json> [--k <int>]",
+      "serve_bonus": "uv run python -m src serve --host 127.0.0.1 --port 8000"
+    },
+    "output_contract": {
+      "search": "StudentSearchResults {search_results:[MinimalSearchResults], k}",
+      "answer": "StudentSearchResultsAndAnswer {search_results:[MinimalAnswer], k}",
+      "paths": "file_path relativo al project root, exactamente data/raw/vllm-0.10.1/...",
+      "span": "first_character_index inclusivo, last_character_index exclusivo (half-open, estilo Python); longitud = last - first <= 2000"
+    },
+    "bonuses": {
+      "1_semantic_embeddings": "índice vectorial CPU con all-MiniLM-L6-v2 junto al léxico",
+      "2_hybrid_retrieval": "fusionar rankings léxico y semántico",
+      "3_incremental_indexing": "reindexar solo archivos cambiados",
+      "4_caching": "cachear índice y resultados de queries (cold start y repeticiones)",
+      "5_local_http_api": "exponer búsqueda y respuesta por HTTP local",
+      "order_recommendation": "1 -> 2 -> 4 -> 3 -> 5 (4 antes que 3 para medir incremental con cache limpia)"
+    }
+  },
+  "status": {
+    "overall_percent": 3,
+    "mandatory": {
+      "setup_and_layout": "partial",
+      "data_models": "pending",
+      "python_chunking": "pending",
+      "markdown_chunking": "pending",
+      "lexical_index_bm25": "pending",
+      "retrieval_single": "pending",
+      "retrieval_batch": "pending",
+      "answer_generation": "pending",
+      "cli_fire": "pending",
+      "json_outputs": "pending",
+      "evaluate_command": "pending",
+      "edge_cases": "pending",
+      "performance": "pending",
+      "readme": "pending",
+      "tests": "pending"
+    },
+    "bonuses": {
+      "semantic_embeddings": "pending",
+      "hybrid_retrieval": "pending",
+      "incremental_indexing": "pending",
+      "caching": "pending",
+      "http_api": "pending"
+    },
+    "verification": {
+      "lint": "pass via uvx flake8 (full uv sync pending)",
+      "mypy": "pass via uvx --with pydantic mypy (full uv sync pending)",
+      "pytest": "2 passed via uvx --with pydantic --with fire pytest (skeleton smoke tests)",
+      "make_help": "pass; 33 targets listed",
+      "readme_first_line": "pass; primera línea itálica exacta y README en inglés con todas las secciones del subject",
+      "dockerfile_check": "pass; docker buildx build --check sin warnings",
+      "uv_lock": "generated; 82 packages; torch 2.14.1+cpu from pytorch-cpu index",
+      "public_docs_recall5": null,
+      "public_code_recall5": null,
+      "index_seconds": null,
+      "search_200_seconds": null
+    },
+    "artifacts_done": [
+      "PROJECT_STATE.json",
+      "AGENTS.md",
+      "THEORY.md",
+      "PLANNING.md",
+      "pyproject.toml",
+      "uv.lock",
+      "Dockerfile",
+      "Makefile",
+      "README.md (estructura completa; métricas TODO)",
+      ".gitignore",
+      ".dockerignore",
+      ".flake8",
+      "src/__init__.py",
+      "src/__main__.py",
+      "src/cli.py (skeleton)",
+      "tests/test_smoke.py"
+    ],
+    "artifacts_pending": [
+      "README.md: completar Performance analysis y Challenges faced con datos reales",
+      "src/ (implementación real)",
+      "tests/ (suite completa)",
+      "data/raw/vllm-0.10.1/",
+      "data/datasets/",
+      "data/processed/",
+      "data/output/",
+      "Docker image build verificada",
+      "uv sync real (bloqueado por disco)"
+    ]
+  },
+  "environment": {
+    "host_python": "3.10.12",
+    "uv": "0.12.21",
+    "docker": "28.1.1",
+    "cpus": 16,
+    "ram_gb": 30,
+    "disk_free_observed_gb": 1.4,
+    "disk_warning": "CRÍTICO: quedan ~1.4 GB libres. torch CPU + sentence-transformers + Qwen3-0.6B (~1.2-2.5 GB en caché HF) no caben con holgura. Liberar espacio o usar un volumen externo antes de descargar modelos/construir la imagen Docker.",
+    "uv_lock": "generado el 2026-10-26; 82 paquetes resueltos; torch 2.14.1+cpu (índice pytorch-cpu); transformers 4.57.6; sentence-transformers 5.7.0; pydantic 2.14.1",
+    "recommended": {
+      "python_image": "python:3.12-slim",
+      "torch": "wheel CPU desde https://download.pytorch.org/whl/cpu (evita ~2-3 GB de CUDA)",
+      "hf_cache": "montar $(HOME)/.cache/huggingface en /cache/huggingface",
+      "uv_cache": "montar $(HOME)/.cache/uv en /cache/uv"
+    }
+  },
+  "corpus_facts": {
+    "source_archive": "tools/vllm-0.10.1/",
+    "target_layout_path": "data/raw/vllm-0.10.1/",
+    "total_files": 2874,
+    "size_mb": 36,
+    "python_files": 1763,
+    "markdown_files": 178,
+    "other_text_like": "403 json, 71 cu, 66 cuh, 66 sh, 55 yaml, 36 jinja, 31 h, 28 txt, 26 hpp, 24 yml, 21 cpp, 5 toml, 4 cmake",
+    "ground_truth_docs": {
+      "questions": 100,
+      "sources_per_question": 1,
+      "unique_files": 56,
+      "extensions": ".md (97), .txt (3)",
+      "span_length_min_median_max": [40, 1162, 1997],
+      "hot_dirs": "docs/features (26), docs/getting_started (14), docs/serving (12), docs/contributing (11), docs/design (10), docs/models (9), docs/usage (7)"
+    },
+    "ground_truth_code": {
+      "questions": 99,
+      "sources_per_question": 1,
+      "unique_files": 91,
+      "extensions": ".py (99)",
+      "span_length_min_median_max": [12, 878, 1578],
+      "hot_dirs": "vllm/model_executor (40), vllm/distributed (13), vllm/v1 (11), vllm/attention (6), vllm/entrypoints (4), vllm/compilation (4)"
+    },
+    "dataset_public_paths": {
+      "answered_docs": "tools/datasets_public/public/AnsweredQuestions/dataset_docs_public.json",
+      "answered_code": "tools/datasets_public/public/AnsweredQuestions/dataset_code_public.json",
+      "unanswered_docs": "tools/datasets_public/public/UnansweredQuestions/dataset_docs_public.json",
+      "unanswered_code": "tools/datasets_public/public/UnansweredQuestions/dataset_code_public.json"
+    },
+    "dataset_required_paths": {
+      "answered": "data/datasets/AnsweredQuestions/",
+      "unanswered": "data/datasets/UnansweredQuestions/"
+    },
+    "moulinette": {
+      "archive": "tools/moulinette.zip",
+      "binaries": ["moulinette-ubuntu", "moulinette-fedora"],
+      "usage": "./moulinette evaluate_student_search_results <student.json> <answered.json> --k 10 --max_context_length 2000",
+      "rule": "solo para test local; el código de src/ no debe importarla ni invocarla"
+    }
+  },
+  "architecture_plan": {
+    "entrypoint": "src/__main__.py -> fire.Fire(RagCLI)",
+    "modules": {
+      "src/config.py": "Settings/paths, constantes, defaults, versión del índice",
+      "src/models.py": "pydantic: MinimalSource, UnansweredQuestion, AnsweredQuestion, RagDataset, MinimalSearchResults, MinimalAnswer, StudentSearchResults, StudentSearchResultsAndAnswer",
+      "src/chunking/base.py": "Chunk dataclass + utilidades de offsets y ventana deslizante",
+      "src/chunking/python_chunker.py": "AST chunking, spans exactos, fallback a líneas, oversize split",
+      "src/chunking/markdown_chunker.py": "headings, fences, párrafos, tablas, oversize split",
+      "src/chunking/text_chunker.py": "texto plano/config con ventana deslizante",
+      "src/indexing/tokenizer.py": "code-aware tokenizer, normalización, stopwords, path/symbol tokens",
+      "src/indexing/lexical.py": "BM25/TF-IDF, inverted index, postings, scoring",
+      "src/indexing/semantic.py": "bonus: sentence-transformers, embeddings.npy",
+      "src/indexing/store.py": "persistencia atómica, manifest, load/save, fingerprint",
+      "src/indexing/indexer.py": "orquestación de indexación y modo incremental",
+      "src/retrieval/retriever.py": "top-k, fusión hybrid, diversificación, neighbor expansion",
+      "src/retrieval/cache.py": "bonus: LRU + cache SQLite de queries",
+      "src/generation/context.py": "lectura exacta de spans, truncado por tokens, formato de contexto",
+      "src/generation/llm.py": "carga Qwen3-0.6B, prompt, generate, fallback",
+      "src/pipeline.py": "search_dataset, answer_dataset, evaluate, orquestación",
+      "src/evaluation.py": "recall@k e IoU locales",
+      "src/api.py": "bonus: FastAPI app y endpoints",
+      "src/cli.py": "clase RagCLI con métodos Fire y manejo de errores"
+    },
+    "storage": {
+      "chunks": "data/processed/chunks.jsonl",
+      "postings": "data/processed/postings.pkl (o json comprimido)",
+      "manifest": "data/processed/manifest.json (versión, fingerprint, file hashes, stats)",
+      "embeddings": "data/processed/embeddings.npy + embeddings_ids.json (bonus)",
+      "query_cache": "data/processed/query_cache.sqlite (bonus, generado)",
+      "outputs": "data/output/search_results/<Scope>/<dataset>.json y data/output/search_results_and_answer/<Scope>/<dataset>.json"
+    },
+    "data_flow": [
+      "index: walk corpus -> detect language -> chunk -> tokenize -> build postings/df/avgdl -> optional embeddings -> save atomically.",
+      "search: load store (once) -> tokenize query -> BM25 scores -> optional semantic -> fuse -> diversify -> map chunks to MinimalSource.",
+      "answer: load search results -> read spans from files -> build prompt -> Qwen3 generates -> validate MinimalAnswer.",
+      "evaluate: load student + ground truth -> match by file and IoU>=0.05 -> macro recall@k."
+    ]
+  },
+  "key_decisions": [
+    {
+      "id": "D001",
+      "decision": "Usar transformers + torch CPU directamente, sin llm_sdk.",
+      "rationale": "El workspace llm_sdk no existe en el repo y el subject permite cualquier librería; Qwen3-0.6B funciona con transformers>=4.51.",
+      "status": "accepted"
+    },
+    {
+      "id": "D002",
+      "decision": "BM25 propio en Python puro sobre índice invertido, sin rank_bm25.",
+      "rationale": "Control total de tokenización, pesos por campo, incrementalidad y persistencia; 13k chunks es pequeño.",
+      "status": "accepted"
+    },
+    {
+      "id": "D003",
+      "decision": "Chunks objetivo 700-1400 caracteres, máximo duro 2000, con overlap 100-200 en fallback.",
+      "rationale": "Los spans GT tienen mediana ~1100; chunks pequeños aumentan precisión y el IoU 0.05 perdona no cubrir todo el span.",
+      "status": "accepted"
+    },
+    {
+      "id": "D004",
+      "decision": "Índice léxico por defecto; semántico e hybrid detrás de flags.",
+      "rationale": "El mandatory exige léxico y debe cumplir 5 min de indexación; los bonus no pueden degradar el default.",
+      "status": "accepted"
+    },
+    {
+      "id": "D005",
+      "decision": "Offsets half-open [first, last), calculados sobre el texto decodificado UTF-8 con errors='replace'.",
+      "rationale": "Coincide con slicing de Python; la moulinette usa IoU y el off-by-one es despreciable. Indexación y generación deben decodificar igual.",
+      "status": "accepted"
+    },
+    {
+      "id": "D006",
+      "decision": "Docker local-first: Makefile por defecto usa uv en host; targets docker-* para contenedor.",
+      "rationale": "El evaluador ejecuta uv sync/uv run sin Docker; el usuario quiere containerización sin romper el flujo oficial.",
+      "status": "accepted"
+    },
+    {
+      "id": "D007",
+      "decision": "Fire CLI class RagCLI con métodos; errores controlados y exit codes, nunca traceback.",
+      "rationale": "Fire mapea métodos a comandos y permite validar argumentos antes de tocar el índice.",
+      "status": "accepted"
+    },
+    {
+      "id": "D008",
+      "decision": "Fusión hybrid por Reciprocal Rank Fusion (k=60) antes que suma ponderada.",
+      "rationale": "RRF no requiere calibrar escalas BM25 vs cosine y es robusta; se puede añadir alpha como alternativa.",
+      "status": "accepted"
+    },
+    {
+      "id": "D009",
+      "decision": "pyproject con tool.uv.package = false; aplicación, no librería distribuible.",
+      "rationale": "El evaluador solo necesita uv sync + python -m src; evita hatchling y capas de build innecesarias.",
+      "status": "accepted"
+    },
+    {
+      "id": "D010",
+      "decision": "Forzar torch CPU con [[tool.uv.index]] explícito y tool.uv.sources.",
+      "rationale": "Ahorra 2-3 GB de CUDA y funciona en las máquinas CPU-only del campus; uv.lock ya resuelve 2.14.1+cpu.",
+      "status": "accepted"
+    }
+  ],
+  "invariants": [
+    "last_character_index - first_character_index <= max_chunk_size <= 2000 para TODO source emitido.",
+    "file_path se emite tal cual se indexó, con prefijo data/raw/vllm-0.10.1/, sin normalizar a absoluto ni añadir './'.",
+    "Todo chunk conserva un span exacto sobre el texto original; el texto enriquecido para búsqueda (breadcrumb/path) es solo para scoring, nunca altera los offsets.",
+    "Los comandos de dataset escriben un JSON válido según StudentSearchResults / StudentSearchResultsAndAnswer y crean el directorio de salida.",
+    "k=0 devuelve listas vacías, no crash.",
+    "Pregunta vacía devuelve retrieved_sources vacío, no crash.",
+    "Índice ausente/corrupto produce mensaje accionable y exit code != 0, no traceback.",
+    "El modo por defecto nunca requiere red más allá de la primera descarga del modelo.",
+    "El código de src/ no importa moulinette ni lee los AnsweredQuestions para responder.",
+    "Ningún output generado, peso de modelo o data/raw se commitea al repo."
+  ],
+  "gotchas": [
+    "El corpus está en tools/vllm-0.10.1, pero los GT usan data/raw/vllm-0.10.1: hay que copiar/symlinkear y conservar el path lógico.",
+    "El disco tiene ~1.4 GB libres; torch CPU + modelo pueden no caber. Limpiar antes de uv sync/Docker build.",
+    "python -m pdb -m src funciona, pero requiere pasar ARGS después; no usar 'python -m pdb src' a secas.",
+    "Qwen3 puede activar modo thinking y gastar tokens; usar enable_thinking=False o /no_think en el chat template.",
+    "El tokenizer de Qwen3 tiene ~151k tokens; no confundir tokens con caracteres al truncar contexto.",
+    "Un solo source >2000 caracteres invalida TODO el output de la moulinette.",
+    "Leer archivos con UTF-8 errors='replace' cambia offsets si hay bytes inválidos; usar la misma función en index y answer.",
+    "Los datasets públicos tienen 1 source por pregunta; no asumir que el privado también (soportar multi-source en evaluate).",
+    "No sobreajustar a los 199 archivos GT públicos: el privado probablemente cubre otros archivos.",
+    "El bonus de embeddings puede exceder los 5 min de indexación si se activa por defecto; mantenerlo opt-in.",
+    "uv.lock debe regenerarse tras cambiar pyproject; Docker usa --frozen.",
+    "En Docker con --user host-uid, HOME y caches deben apuntar a directorios escribibles (/tmp y /cache/huggingface)."
+  ],
+  "next_actions": [
+    {
+      "id": "N001",
+      "priority": "P0",
+      "task": "Liberar disco (>=8 GB) y ejecutar uv sync --all-groups real (uv.lock ya existe).",
+      "acceptance": "uv sync --all-groups termina, python -c 'import torch, transformers, sentence_transformers' funciona, make lint y make test pasan en el venv real."
+    },
+    {
+      "id": "N002",
+      "priority": "P0",
+      "task": "Crear layout data/ y target make setup-data; copiar corpus y datasets.",
+      "acceptance": "data/raw/vllm-0.10.1 contiene 2874 archivos; data/datasets/{Answered,Unanswered}Questions contienen los 4 JSON."
+    },
+    {
+      "id": "N003",
+      "priority": "P0",
+      "task": "Implementar src/models.py con los modelos pydantic exactos y tests de validación/serialización.",
+      "acceptance": "pytest tests/test_models.py verde; JSON de ejemplo valida."
+    },
+    {
+      "id": "N004",
+      "priority": "P0",
+      "task": "Implementar chunkers Python y Markdown con spans exactos y límite 2000.",
+      "acceptance": "Property test: 0 <= first < last <= len(text), last-first <= 2000, y slice reconstruible."
+    },
+    {
+      "id": "N005",
+      "priority": "P0",
+      "task": "Implementar tokenizer code-aware + BM25 + persistencia.",
+      "acceptance": "index del corpus <300 s; search devuelve resultados en <50 ms warm."
+    },
+    {
+      "id": "N006",
+      "priority": "P0",
+      "task": "Implementar CLI, search_dataset, answer_dataset, evaluate y outputs.",
+      "acceptance": "Flujo VI.7.2 completo produce JSON válido y moulinette lo acepta."
+    },
+    {
+      "id": "N007",
+      "priority": "P0",
+      "task": "Tuning de recall hasta >=80 docs / >=50 code en públicos.",
+      "acceptance": "evaluate local y moulinette confirman thresholds con margen (docs >=85, code >=60)."
+    },
+    {
+      "id": "N008",
+      "priority": "P1",
+      "task": "Implementar y medir bonus 1-5, cada uno con flag y demo reproducible.",
+      "acceptance": "Cada bonus funciona sin romper mandatory; README y PROJECT_STATE actualizados."
+    },
+    {
+      "id": "N009",
+      "priority": "P1",
+      "task": "README completo en inglés + hardening de edge cases + recode drills.",
+      "acceptance": "Checklist de PLANNING.md 100% marcado."
+    }
+  ],
+  "risk_register": [
+    {
+      "risk": "Disco insuficiente para torch/modelo",
+      "impact": "Bloquea instalación y defensa",
+      "mitigation": "Limpiar caches/docker; usar torch CPU; montar HF cache externo; documentar requisitos."
+    },
+    {
+      "risk": "Recall docs <80%",
+      "impact": "Falla mandatory",
+      "mitigation": "Chunks por heading, path/breadcrumb tokens, BM25 tuning, hybrid embeddings, ablations con evaluate."
+    },
+    {
+      "risk": "Spans >2000 o offsets mal calculados",
+      "impact": "Output inválido completo",
+      "mitigation": "Invariante en Chunk.__post_init__, clamp en emisión, test de longitudes, validación antes de guardar."
+    },
+    {
+      "risk": "Qwen3-0.6B alucina o responde vacío",
+      "impact": "Answers débiles",
+      "mitigation": "Prompt estricto, contexto numerado, few-shot mínimo, greedy, fallback extractivo, validación pydantic."
+    },
+    {
+      "risk": "Indexación >5 min",
+      "impact": "Falla performance",
+      "mitigation": "Evitar embeddings por defecto, tokenización eficiente, medir con time, excluir binarios/imágenes."
+    },
+    {
+      "risk": "Retrieval >90 s / 200",
+      "impact": "Falla performance",
+      "mitigation": "Cargar índice una vez, scoring sparse, cache, evitar releer archivos en búsqueda."
+    },
+    {
+      "risk": "Overfitting a datasets públicos",
+      "impact": "Baja recall en defensa",
+      "mitigation": "No hardcodear; validar con split holdout y ablations; priorizar estrategias generales."
+    }
+  ],
+  "file_map": {
+    "rag.md": "Subject completo. Fuente de verdad.",
+    "THEORY.md": "Teoría completa: RAG, BM25, chunking, embeddings, Qwen3, bonus, métricas, ingeniería.",
+    "PLANNING.md": "Plan por capítulos del subject, tareas pequeñas, criterios de aceptación y calendario.",
+    "PROJECT_STATE.json": "Este archivo. Estado compacto para reanudar sesiones.",
+    "AGENTS.md": "Instrucción de auto-carga para agentes.",
+    "README.md": "README en inglés con las secciones del Chapter VIII; métricas reales pendientes.",
+    "pyproject.toml": "Dependencias, uv, flake8, mypy, pytest, torch CPU index.",
+    "uv.lock": "Lock reproducible generado (82 paquetes, torch CPU).",
+    "Dockerfile": "Imagen CPU con uv, torch CPU, usuario no-root y caches.",
+    "Makefile": "install/run/debug/clean/lint/lint-strict + data/index/eval/test + docker-*.",
+    "tools/vllm-0.10.1/": "Corpus original (36 MB, 2874 archivos).",
+    "tools/datasets_public/": "Datasets públicos answered/unanswered docs/code.",
+    "tools/moulinette.zip": "Binarios de evaluación local (no usar desde src/).",
+    "data/raw/": "Corpus con el path lógico exigido por el grader.",
+    "data/datasets/": "Datasets en el layout exigido.",
+    "data/processed/": "Índice generado.",
+    "data/output/": "Salidas generadas."
+  },
+  "open_questions": [
+    "¿El evaluador copia data/raw y data/datasets antes del run, o debemos incluir un target make setup-data? (Se implementa setup-data idempotente por si acaso).",
+    "¿El privado tiene multi-source? (Se soporta multi-source en evaluate y answer).",
+    "¿Hay límite de tamaño de imagen Docker en campus? (Se usa torch CPU y se documenta).",
+    "¿Se permite descargar Qwen3 en defensa o está pre-cacheado? (Se soporta HF_HOME y make model-warmup)."
+  ],
+  "quick_commands": {
+    "install": "uv sync --all-groups",
+    "setup_data": "make setup-data",
+    "index": "make index",
+    "search": "make search Q='How to configure the OpenAI server?' K=5",
+    "search_dataset": "make search-dataset DATASET=data/datasets/UnansweredQuestions/dataset_docs_public.json K=10 SCOPE=UnansweredQuestions",
+    "answer_dataset": "make answer-dataset SR=data/output/search_results/UnansweredQuestions/dataset_docs_public.json SCOPE=UnansweredQuestions",
+    "evaluate": "make evaluate SR=... GT=...",
+    "test": "make test",
+    "lint": "make lint",
+    "docker_build": "make docker-build",
+    "docker_run": "make docker-run ARGS='search \"LoRA\" --k 5'",
+    "api": "make serve"
+  },
+  "session_update_protocol": {
+    "when": "Al empezar (leer), al completar una tarea, al tomar una decisión de diseño y al terminar la sesión.",
+    "fields_to_update": ["last_updated", "status.mandatory", "status.bonuses", "status.verification", "key_decisions", "next_actions", "open_questions"],
+    "definition_of_done_task": [
+      "Código implementado y tipado.",
+      "Tests relevantes verdes.",
+      "make lint verde.",
+      "Criterio de aceptación de PLANNING.md cumplido.",
+      "PROJECT_STATE.json actualizado."
+    ],
+    "definition_of_done_project": [
+      "uv sync limpio en máquina limpia.",
+      "index <5 min; search 200 <90 s.",
+      "Recall@5 docs >=80 y code >=50, con margen.",
+      "Moulinette valida outputs y no hay spans >2000.",
+      "Todos los comandos CLI y edge cases sin traceback.",
+      "README en inglés con todas las secciones.",
+      "Bonos 1-5 demostrables con flags.",
+      "Recode drills resueltos en <10 min."
+    ]
+  }
+}

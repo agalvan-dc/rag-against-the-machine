@@ -1,0 +1,128 @@
+[project]
+name = "rag-against-the-machine"
+version = "1.0.0"
+description = "A Retrieval-Augmented Generation system to index, query, and answer questions about the vLLM codebase"
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+authors = [
+    { name = "agalvan-", email = "agalvan-@student.42madrid.com" },
+]
+license = { text = "MIT" }
+keywords = ["rag", "retrieval", "bm25", "vllm", "qwen3", "42"]
+dependencies = [
+    # CLI and progress
+    "fire>=0.7.0,<1",
+    "tqdm>=4.66.0,<5",
+    # Contracts
+    "pydantic>=2.6.0,<3",
+    # Numeric / retrieval
+    "numpy>=1.26.0,<3",
+    # LLM (Qwen3-0.6B needs transformers >= 4.51)
+    "transformers>=4.51.0,<5",
+    "torch>=2.2.0",
+    "huggingface-hub>=0.23.0,<2",
+    # Bonus 1-2: semantic embeddings
+    "sentence-transformers>=3.0.0,<6",
+    # Bonus 5: local HTTP API
+    "fastapi>=0.110.0,<1",
+    "uvicorn[standard]>=0.29.0,<1",
+]
+
+[dependency-groups]
+dev = [
+    "flake8>=7.0.0,<8",
+    "flake8-pyproject>=1.2.3,<2",
+    "mypy>=1.8.0,<2",
+    "pytest>=7.4.0,<9",
+    "pytest-cov>=4.1.0,<7",
+]
+
+[tool.uv]
+# This is an application, not a distributable library. `uv sync` installs the
+# dependencies and `python -m src` runs from the repository root.
+package = false
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+# Force the CPU wheel even when torch is pulled transitively by
+# sentence-transformers. This saves ~2-3 GB of CUDA libraries and is required
+# on the CPU-only campus machines.
+torch = { index = "pytorch-cpu" }
+
+[tool.flake8]
+max-line-length = 88
+extend-ignore = ["E203", "W503"]
+exclude = [
+    ".git",
+    "__pycache__",
+    ".venv",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "build",
+    "dist",
+    "data",
+    "tools",
+]
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_ignores = true
+warn_unused_configs = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+show_error_codes = true
+pretty = true
+plugins = ["pydantic.mypy"]
+exclude = [
+    "^data/",
+    "^tools/",
+    "^\\.venv/",
+    "^build/",
+    "^dist/",
+]
+
+[[tool.mypy.overrides]]
+module = [
+    "fire.*",
+    "sentence_transformers.*",
+    "torch.*",
+    "transformers.*",
+    "uvicorn.*",
+]
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: long-running tests (real corpus or model)",
+    "integration: multi-module integration tests",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:torch.*",
+]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+omit = [
+    "src/__main__.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+]
