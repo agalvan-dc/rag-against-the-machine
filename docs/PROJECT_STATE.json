@@ -1,30 +1,31 @@
 {
   "schema_version": "1.0.0",
   "generated_at": "2026-10-26",
-  "last_updated": "2026-10-26",
+  "last_updated": "2026-11-02",
   "project": {
     "name": "rag-against-the-machine",
     "title": "RAG against the machine",
     "school": "42",
     "version": "2.0",
-    "repository_root": "/home/agalvan-/Documents/rag-against-the-machine",
-    "primary_spec": "rag.md",
+    "repository_root": "/home/armandogalvan/Documents/rag-against-the-machine",
+    "primary_spec": "docs/rag.md",
     "language": "Python >= 3.10",
     "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
     "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
-    "current_phase": "planning",
-    "current_focus": "Documentación (THEORY, PLANNING, README), scaffolding, lock y configuración completados. Siguiente: liberar disco, uv sync real y Fase 1 (indexación).",
-    "implementation_started": false,
+    "current_phase": "phase_1_indexing",
+    "current_focus": "Fase 0 completada y pasos 1-4 de la Fase 1 terminados: utilidades de texto/I-O, modelo Chunk, CorpusWalker y los tres chunkers, con 94 tests de Fase 1 y 104 totales en verde. Siguiente: implementar el Tokenizer code-aware.",
+    "implementation_started": true,
     "scaffolding_done": true,
     "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
   },
   "session_bootstrap": {
     "read_order": [
-      "AGENTS.md",
-      "PROJECT_STATE.json",
-      "PLANNING.md (sección del milestone actual)",
-      "THEORY.md (sección concreta que se vaya a implementar)",
-      "rag.md (solo para verificar un requisito literal)"
+      "docs/AGENTS.md",
+      "docs/PROJECT_STATE.json",
+      "docs/PLANNING.md (sección del milestone actual)",
+      "docs/NEXT_STEPS.md (si se trabaja en indexación)",
+      "docs/THEORY.md (sección concreta que se vaya a implementar)",
+      "docs/rag.md (solo para verificar un requisito literal)"
     ],
     "rules_for_ai_sessions": [
       "Antes de tocar código, localizar la tarea exacta en PLANNING.md y leer su criterio de aceptación.",
@@ -93,12 +94,17 @@
     }
   },
   "status": {
-    "overall_percent": 3,
+    "overall_percent": 30,
     "mandatory": {
-      "setup_and_layout": "partial",
-      "data_models": "pending",
-      "python_chunking": "pending",
-      "markdown_chunking": "pending",
+      "setup_and_layout": "done",
+      "scaffolding": "done",
+      "data_models": "done",
+      "text_utilities": "done",
+      "chunk_model": "done",
+      "corpus_walking": "done",
+      "python_chunking": "done",
+      "markdown_chunking": "done",
+      "text_chunking": "done",
       "lexical_index_bm25": "pending",
       "retrieval_single": "pending",
       "retrieval_batch": "pending",
@@ -119,12 +125,18 @@
       "http_api": "pending"
     },
     "verification": {
-      "lint": "pass via uvx flake8 (full uv sync pending)",
-      "mypy": "pass via uvx --with pydantic mypy (full uv sync pending)",
-      "pytest": "2 passed via uvx --with pydantic --with fire pytest (skeleton smoke tests)",
-      "make_help": "pass; 33 targets listed",
+      "lint": "pass inside Docker (flake8 + mypy mandatory flags)",
+      "mypy": "pass inside Docker; python_version subido a 3.12 para los stubs de numpy",
+      "pytest": "104 passed inside Docker (10 base + 94 de la Fase 1)",
+      "phase1_tests": "94 passed: offsets (20), io (15), walker (18), chunk (14), python_chunker (11), markdown_chunker (10), text_chunker (6)",
+      "docs_layout": "README.md en la raíz con enlaces a docs/; docs/PROJECT_STATE.json valida como JSON; docs/NEXT_STEPS.md añadido",
+      "make_help": "pass; 34 targets listed",
       "readme_first_line": "pass; primera línea itálica exacta y README en inglés con todas las secciones del subject",
       "dockerfile_check": "pass; docker buildx build --check sin warnings",
+      "docker_build": "pass; imagen rag-against-the-machine:latest (3.11 GB) con torch 2.14.1+cpu",
+      "docker_install": "pass; uv sync --frozen dentro de la imagen, UID/GID del host",
+      "docker_lint_strict": "pass inside Docker",
+      "setup_data": "pass; 2585 ficheros en data/raw/vllm-0.10.1 y 4 JSON de datasets",
       "uv_lock": "generated; 82 packages; torch 2.14.1+cpu from pytorch-cpu index",
       "public_docs_recall5": null,
       "public_code_recall5": null,
@@ -132,15 +144,29 @@
       "search_200_seconds": null
     },
     "artifacts_done": [
-      "PROJECT_STATE.json",
-      "AGENTS.md",
-      "THEORY.md",
-      "PLANNING.md",
+      "docs/PROJECT_STATE.json",
+      "docs/AGENTS.md",
+      "docs/THEORY.md",
+      "docs/PLANNING.md",
+      "docs/NEXT_STEPS.md",
+      "README.md (root, English, subject sections; metrics TODO)",
       "pyproject.toml",
       "uv.lock",
       "Dockerfile",
-      "Makefile",
-      "README.md (estructura completa; métricas TODO)",
+      "Makefile (100% container-only)",
+      "Docker image validated (build + install + lint + test)",
+      "data/raw/vllm-0.10.1/ (2585 files)",
+      "data/datasets/ (4 public JSON files)",
+      "src/models.py + tests/test_models.py",
+      "src/utils/io.py + src/utils/text.py implemented (atomic writes, JSON/JSONL, offsets, clamp, windows, NFKC)",
+      "src/chunking/base.py Chunk + BaseChunker + line_windows implemented (validation, stable id, from_span, search_text, windows)",
+      "src/indexing/walker.py CorpusFile + CorpusWalker implemented (deterministic order, extension allowlist, ignored dirs, logical prefix)",
+      "src/chunking/python_chunker.py, markdown_chunker.py, text_chunker.py implemented",
+      "tests/test_offsets.py, tests/test_io.py, tests/test_chunk.py, tests/test_walker.py, tests/test_python_chunker.py, tests/test_markdown_chunker.py, tests/test_text_chunker.py (94 tests)",
+      "src/ full module skeleton (config, chunking, indexing, retrieval, generation, utils, pipeline, evaluation, api)",
+      "tests/ full test skeleton including bonus modules",
+      "tests/fixtures/README.md + data/README.md",
+      "Makefile targets stats, show-chunk, test-index, test-bonus",
       ".gitignore",
       ".dockerignore",
       ".flake8",
@@ -151,24 +177,22 @@
     ],
     "artifacts_pending": [
       "README.md: completar Performance analysis y Challenges faced con datos reales",
-      "src/ (implementación real)",
-      "tests/ (suite completa)",
-      "data/raw/vllm-0.10.1/",
-      "data/datasets/",
-      "data/processed/",
-      "data/output/",
-      "Docker image build verificada",
-      "uv sync real (bloqueado por disco)"
+      "Implementación real de src/indexing/tokenizer.py, lexical.py, store.py, indexer.py, src/retrieval/, src/generation/, src/pipeline.py",
+      "tests/ (casos reales, ahora solo docstrings)",
+      "data/processed/ (índice BM25)",
+      "data/output/ (resultados)",
+      "verificar index <5 min y search 200 <90 s"
     ]
   },
   "environment": {
     "host_python": "3.10.12",
     "uv": "0.12.21",
-    "docker": "28.1.1",
+    "docker": "29.8.2",
     "cpus": 16,
     "ram_gb": 30,
-    "disk_free_observed_gb": 1.4,
-    "disk_warning": "CRÍTICO: quedan ~1.4 GB libres. torch CPU + sentence-transformers + Qwen3-0.6B (~1.2-2.5 GB en caché HF) no caben con holgura. Liberar espacio o usar un volumen externo antes de descargar modelos/construir la imagen Docker.",
+    "disk_free_observed_gb": 110,
+    "disk_warning": "Resuelto: hay ~110 GB libres. La imagen CPU (3.11 GB) y el cache HF caben sin problema.",
+    "container_runtime": "Makefile 100% Docker; imagen construida con UID/GID del host y uv sync --frozen dentro de la imagen",
     "uv_lock": "generado el 2026-10-26; 82 paquetes resueltos; torch 2.14.1+cpu (índice pytorch-cpu); transformers 4.57.6; sentence-transformers 5.7.0; pydantic 2.14.1",
     "recommended": {
       "python_image": "python:3.12-slim",
@@ -180,8 +204,8 @@
   "corpus_facts": {
     "source_archive": "tools/vllm-0.10.1/",
     "target_layout_path": "data/raw/vllm-0.10.1/",
-    "total_files": 2874,
-    "size_mb": 36,
+    "total_files": 2585,
+    "size_mb": 26,
     "python_files": 1763,
     "markdown_files": 178,
     "other_text_like": "403 json, 71 cu, 66 cuh, 66 sh, 55 yaml, 36 jinja, 31 h, 28 txt, 26 hpp, 24 yml, 21 cpp, 5 toml, 4 cmake",
@@ -221,25 +245,36 @@
   "architecture_plan": {
     "entrypoint": "src/__main__.py -> fire.Fire(RagCLI)",
     "modules": {
-      "src/config.py": "Settings/paths, constantes, defaults, versión del índice",
+      "src/config.py": "Settings/paths, constantes, defaults, validación de max_chunk_size/k",
       "src/models.py": "pydantic: MinimalSource, UnansweredQuestion, AnsweredQuestion, RagDataset, MinimalSearchResults, MinimalAnswer, StudentSearchResults, StudentSearchResultsAndAnswer",
       "src/chunking/base.py": "Chunk dataclass + utilidades de offsets y ventana deslizante",
       "src/chunking/python_chunker.py": "AST chunking, spans exactos, fallback a líneas, oversize split",
       "src/chunking/markdown_chunker.py": "headings, fences, párrafos, tablas, oversize split",
       "src/chunking/text_chunker.py": "texto plano/config con ventana deslizante",
+      "src/indexing/walker.py": "recorrido determinista del corpus, allowlist de extensiones",
       "src/indexing/tokenizer.py": "code-aware tokenizer, normalización, stopwords, path/symbol tokens",
       "src/indexing/lexical.py": "BM25/TF-IDF, inverted index, postings, scoring",
-      "src/indexing/semantic.py": "bonus: sentence-transformers, embeddings.npy",
+      "src/indexing/semantic.py": "bonus 1: sentence-transformers, embeddings.npy",
+      "src/indexing/incremental.py": "bonus 3: detección de cambios por hash y reindexado parcial",
       "src/indexing/store.py": "persistencia atómica, manifest, load/save, fingerprint",
-      "src/indexing/indexer.py": "orquestación de indexación y modo incremental",
-      "src/retrieval/retriever.py": "top-k, fusión hybrid, diversificación, neighbor expansion",
-      "src/retrieval/cache.py": "bonus: LRU + cache SQLite de queries",
+      "src/indexing/indexer.py": "orquestación de indexación y progreso tqdm",
+      "src/indexing/inspection.py": "stats y show_chunk de solo lectura",
+      "src/retrieval/retriever.py": "top-k, diversificación, neighbor expansion, MinimalSource",
+      "src/retrieval/hybrid.py": "bonus 2: fusión RRF léxico + semántico",
+      "src/retrieval/cache.py": "bonus 4: LRU + cache SQLite de queries",
+      "src/retrieval/router.py": "opcional: routing docs/code",
       "src/generation/context.py": "lectura exacta de spans, truncado por tokens, formato de contexto",
-      "src/generation/llm.py": "carga Qwen3-0.6B, prompt, generate, fallback",
+      "src/generation/prompt.py": "plantillas, contexto numerado, Qwen3 sin thinking",
+      "src/generation/llm.py": "carga Qwen3-0.6B, generate, fallback extractivo",
+      "src/utils/io.py": "lectura UTF-8 errors=replace, JSON/JSONL, escritura atómica",
+      "src/utils/text.py": "line starts, spans half-open, byte->char, ventanas",
+      "src/utils/paths.py": "resolución de paths y política de extensiones",
+      "src/utils/logging_utils.py": "logs y errores accionables sin traceback",
       "src/pipeline.py": "search_dataset, answer_dataset, evaluate, orquestación",
       "src/evaluation.py": "recall@k e IoU locales",
-      "src/api.py": "bonus: FastAPI app y endpoints",
-      "src/cli.py": "clase RagCLI con métodos Fire y manejo de errores"
+      "src/api.py": "bonus 5: FastAPI app y endpoints",
+      "src/cli.py": "clase RagCLI con métodos Fire y manejo de errores",
+      "tests/fixtures/": "fixtures sintéticos pequeños (py/md/txt/yaml/json/unicode)"
     },
     "storage": {
       "chunks": "data/processed/chunks.jsonl",
@@ -289,8 +324,8 @@
     },
     {
       "id": "D006",
-      "decision": "Docker local-first: Makefile por defecto usa uv en host; targets docker-* para contenedor.",
-      "rationale": "El evaluador ejecuta uv sync/uv run sin Docker; el usuario quiere containerización sin romper el flujo oficial.",
+      "decision": "Makefile 100% containerizado: install, run, debug, clean, lint, lint-strict, tests, index, search, answer, evaluate y serve ejecutan todo dentro de Docker; el host solo necesita make y docker. pyproject.toml y uv.lock siguen siendo válidos para el uv sync/uv run del evaluador.",
+      "rationale": "El usuario quiere cero dependencias en el host. La imagen usa el mismo lockfile con uv, torch CPU y usuario con UID/GID del host; el flujo oficial de uv no se rompe.",
       "status": "accepted"
     },
     {
@@ -316,6 +351,12 @@
       "decision": "Forzar torch CPU con [[tool.uv.index]] explícito y tool.uv.sources.",
       "rationale": "Ahorra 2-3 GB de CUDA y funciona en las máquinas CPU-only del campus; uv.lock ya resuelve 2.14.1+cpu.",
       "status": "accepted"
+    },
+    {
+      "id": "D011",
+      "decision": "Documentación de trabajo en docs/ (PLANNING, THEORY, PROJECT_STATE, AGENTS, NEXT_STEPS, rag.md) y README.md obligatorio en la raíz.",
+      "rationale": "Mantiene la raíz limpia y el README donde el subject lo exige; las rutas internas de los documentos se actualizan a docs/.",
+      "status": "accepted"
     }
   ],
   "invariants": [
@@ -331,8 +372,8 @@
     "Ningún output generado, peso de modelo o data/raw se commitea al repo."
   ],
   "gotchas": [
-    "El corpus está en tools/vllm-0.10.1, pero los GT usan data/raw/vllm-0.10.1: hay que copiar/symlinkear y conservar el path lógico.",
-    "El disco tiene ~1.4 GB libres; torch CPU + modelo pueden no caber. Limpiar antes de uv sync/Docker build.",
+    "El corpus está en tools/vllm-0.10.1, pero los GT usan data/raw/vllm-0.10.1: make setup-data lo copia y conserva el path lógico.",
+    "La imagen Docker se construye con el UID/GID del host: si cambias de usuario, ejecuta make rebuild para evitar problemas de permisos.",
     "python -m pdb -m src funciona, pero requiere pasar ARGS después; no usar 'python -m pdb src' a secas.",
     "Qwen3 puede activar modo thinking y gastar tokens; usar enable_thinking=False o /no_think en el chat template.",
     "El tokenizer de Qwen3 tiene ~151k tokens; no confundir tokens con caracteres al truncar contexto.",
@@ -341,62 +382,64 @@
     "Los datasets públicos tienen 1 source por pregunta; no asumir que el privado también (soportar multi-source en evaluate).",
     "No sobreajustar a los 199 archivos GT públicos: el privado probablemente cubre otros archivos.",
     "El bonus de embeddings puede exceder los 5 min de indexación si se activa por defecto; mantenerlo opt-in.",
-    "uv.lock debe regenerarse tras cambiar pyproject; Docker usa --frozen.",
-    "En Docker con --user host-uid, HOME y caches deben apuntar a directorios escribibles (/tmp y /cache/huggingface)."
+    "uv.lock debe regenerarse tras cambiar pyproject; la imagen usa --frozen.",
+    "En Docker el HOME válido es /home/appuser y los caches viven en /cache/huggingface y /cache/uv, montados desde el host."
   ],
   "next_actions": [
     {
-      "id": "N001",
-      "priority": "P0",
-      "task": "Liberar disco (>=8 GB) y ejecutar uv sync --all-groups real (uv.lock ya existe).",
-      "acceptance": "uv sync --all-groups termina, python -c 'import torch, transformers, sentence_transformers' funciona, make lint y make test pasan en el venv real."
-    },
-    {
-      "id": "N002",
-      "priority": "P0",
-      "task": "Crear layout data/ y target make setup-data; copiar corpus y datasets.",
-      "acceptance": "data/raw/vllm-0.10.1 contiene 2874 archivos; data/datasets/{Answered,Unanswered}Questions contienen los 4 JSON."
-    },
-    {
-      "id": "N003",
-      "priority": "P0",
-      "task": "Implementar src/models.py con los modelos pydantic exactos y tests de validación/serialización.",
-      "acceptance": "pytest tests/test_models.py verde; JSON de ejemplo valida."
-    },
-    {
       "id": "N004",
       "priority": "P0",
-      "task": "Implementar chunkers Python y Markdown con spans exactos y límite 2000.",
-      "acceptance": "Property test: 0 <= first < last <= len(text), last-first <= 2000, y slice reconstruible."
+      "phase": "1.10",
+      "task": "Implementar el Tokenizer code-aware en src/indexing/tokenizer.py.",
+      "acceptance": "El mismo tokenizer se usa en index y query; snake_case/camelCase/identificadores y stopwords cubiertos por tests."
     },
     {
       "id": "N005",
       "priority": "P0",
-      "task": "Implementar tokenizer code-aware + BM25 + persistencia.",
-      "acceptance": "index del corpus <300 s; search devuelve resultados en <50 ms warm."
+      "phase": "1.11-1.12",
+      "task": "Implementar BM25Index en src/indexing/lexical.py e IndexStore en src/indexing/store.py.",
+      "acceptance": "Postings, df, avgdl e IDF correctos; guardado/carga atómica con manifest y fingerprint; tests verdes."
     },
     {
       "id": "N006",
       "priority": "P0",
-      "task": "Implementar CLI, search_dataset, answer_dataset, evaluate y outputs.",
-      "acceptance": "Flujo VI.7.2 completo produce JSON válido y moulinette lo acepta."
+      "phase": "1.13-1.14",
+      "task": "Implementar Indexer en src/indexing/indexer.py y el comando index de la CLI.",
+      "acceptance": "make index genera data/processed/ en menos de 5 minutos (objetivo <90 s) y muestra resumen con archivos, chunks y tiempo."
     },
     {
       "id": "N007",
       "priority": "P0",
+      "phase": "1.16",
+      "task": "Implementar stats y show_chunk en src/indexing/inspection.py.",
+      "acceptance": "make stats y make show-chunk muestran datos coherentes sin abrir binarios a mano."
+    },
+    {
+      "id": "N008",
+      "priority": "P0",
+      "phase": "2",
+      "task": "Implementar retrieval, CLI, search_dataset, answer_dataset, evaluate y outputs.",
+      "acceptance": "Flujo VI.7.2 completo produce JSON válido y la moulinette lo acepta."
+    },
+    {
+      "id": "N009",
+      "priority": "P0",
+      "phase": "8",
       "task": "Tuning de recall hasta >=80 docs / >=50 code en públicos.",
       "acceptance": "evaluate local y moulinette confirman thresholds con margen (docs >=85, code >=60)."
     },
     {
-      "id": "N008",
+      "id": "N010",
       "priority": "P1",
+      "phase": "10",
       "task": "Implementar y medir bonus 1-5, cada uno con flag y demo reproducible.",
       "acceptance": "Cada bonus funciona sin romper mandatory; README y PROJECT_STATE actualizados."
     },
     {
-      "id": "N009",
+      "id": "N011",
       "priority": "P1",
-      "task": "README completo en inglés + hardening de edge cases + recode drills.",
+      "phase": "9-12",
+      "task": "Completar README en inglés (métricas reales) + hardening de edge cases + recode drills.",
       "acceptance": "Checklist de PLANNING.md 100% marcado."
     }
   ],
@@ -438,17 +481,18 @@
     }
   ],
   "file_map": {
-    "rag.md": "Subject completo. Fuente de verdad.",
-    "THEORY.md": "Teoría completa: RAG, BM25, chunking, embeddings, Qwen3, bonus, métricas, ingeniería.",
-    "PLANNING.md": "Plan por capítulos del subject, tareas pequeñas, criterios de aceptación y calendario.",
-    "PROJECT_STATE.json": "Este archivo. Estado compacto para reanudar sesiones.",
-    "AGENTS.md": "Instrucción de auto-carga para agentes.",
-    "README.md": "README en inglés con las secciones del Chapter VIII; métricas reales pendientes.",
+    "docs/rag.md": "Subject completo. Fuente de verdad.",
+    "docs/THEORY.md": "Teoría completa: RAG, BM25, chunking, embeddings, Qwen3, bonus, métricas, ingeniería.",
+    "docs/PLANNING.md": "Plan por capítulos del subject, tareas pequeñas, criterios de aceptación, calendario y guía de indexación sin tecnicismos.",
+    "docs/PROJECT_STATE.json": "Este archivo. Estado compacto para reanudar sesiones.",
+    "docs/NEXT_STEPS.md": "Estado actual y siguientes pasos concretos, con la guía paso a paso de la Fase 1.",
+    "docs/AGENTS.md": "Instrucción de auto-carga para agentes.",
+    "README.md": "README en la raíz (obligatorio por el subject), en inglés con las secciones del Chapter VIII; métricas reales pendientes.",
     "pyproject.toml": "Dependencias, uv, flake8, mypy, pytest, torch CPU index.",
     "uv.lock": "Lock reproducible generado (82 paquetes, torch CPU).",
     "Dockerfile": "Imagen CPU con uv, torch CPU, usuario no-root y caches.",
-    "Makefile": "install/run/debug/clean/lint/lint-strict + data/index/eval/test + docker-*.",
-    "tools/vllm-0.10.1/": "Corpus original (36 MB, 2874 archivos).",
+    "Makefile": "install/run/debug/clean/lint/lint-strict + data/index/eval/test + docker-*; todo dentro de Docker.",
+    "tools/vllm-0.10.1/": "Corpus original (26 MB, 2585 archivos).",
     "tools/datasets_public/": "Datasets públicos answered/unanswered docs/code.",
     "tools/moulinette.zip": "Binarios de evaluación local (no usar desde src/).",
     "data/raw/": "Corpus con el path lógico exigido por el grader.",
@@ -463,7 +507,7 @@
     "¿Se permite descargar Qwen3 en defensa o está pre-cacheado? (Se soporta HF_HOME y make model-warmup)."
   ],
   "quick_commands": {
-    "install": "uv sync --all-groups",
+    "install": "make install",
     "setup_data": "make setup-data",
     "index": "make index",
     "search": "make search Q='How to configure the OpenAI server?' K=5",
@@ -472,6 +516,7 @@
     "evaluate": "make evaluate SR=... GT=...",
     "test": "make test",
     "lint": "make lint",
+    "shell": "make shell",
     "docker_build": "make docker-build",
     "docker_run": "make docker-run ARGS='search \"LoRA\" --k 5'",
     "api": "make serve"

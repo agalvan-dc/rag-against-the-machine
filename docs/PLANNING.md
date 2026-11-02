@@ -2,7 +2,8 @@
 
 > Plan de ejecución del proyecto completo, mandatory + los cinco bonus.
 > Cada tarea tiene un criterio de aceptación verificable. No se pasa a la siguiente fase sin cerrar la anterior.
-> Estado vivo: `PROJECT_STATE.json`. Teoría: `THEORY.md`. Subject: `rag.md`.
+> Estado vivo: `docs/PROJECT_STATE.json`. Teoría: `docs/THEORY.md`. Subject: `docs/rag.md`. Próximos pasos: `docs/NEXT_STEPS.md`.
+> Todos estos documentos viven en `docs/`; el `README.md` obligatorio está en la raíz del repositorio.
 
 ---
 
@@ -165,102 +166,92 @@ Regla: si una tarea bloquea a tres o más, hazla primero aunque sea aburrida (of
 
 ### 0.1 Liberar disco y verificar entorno
 
-- [ ] **Objetivo:** asegurar que hay espacio para torch + modelo + imágenes.
+- [x] **Objetivo:** asegurar que hay espacio para torch + modelo + imágenes.
 - **Pasos:** `df -h`, `docker system df`, borrar caches viejas, imágenes no usadas, `.venv` viejos.
 - **Aceptación:** ≥ 8 GB libres (ideal 15 GB).
 - **Test:** `df -h .` y `docker system df`.
 - **Estimación:** 20 min.
 
-> Estado actual: ~1.4 GB libres. **Bloqueante** para instalar torch/modelo. Resolver antes de continuar.
+> Estado actual: ~110 GB libres. **Resuelto**, ya no es bloqueante. La imagen CPU ocupa 3.11 GB y el cache de Hugging Face cabe sin problema.
 
 ### 0.2 Crear el layout de datos
 
-- [ ] **Objetivo:** reproducir el layout exigido por VI.7.1.
+- [x] **Objetivo:** reproducir el layout exigido por VI.7.1.
 - **Pasos:**
   ```bash
-  mkdir -p data/raw data/datasets/AnsweredQuestions data/datasets/UnansweredQuestions
-  mkdir -p data/processed data/output/search_results data/output/search_results_and_answer
-  cp -a tools/vllm-0.10.1 data/raw/
-  cp -a tools/datasets_public/public/AnsweredQuestions/. data/datasets/AnsweredQuestions/
-  cp -a tools/datasets_public/public/UnansweredQuestions/. data/datasets/UnansweredQuestions/
+  make setup-data   # idempotente, copia corpus y los 4 JSON públicos
   ```
-- **Aceptación:** `data/raw/vllm-0.10.1` tiene 2874 archivos; los 4 JSON están en `data/datasets/`.
+- **Aceptación:** `data/raw/vllm-0.10.1` tiene 2585 archivos regulares; los 4 JSON están en `data/datasets/`.
 - **Test:** `find data/raw/vllm-0.10.1 -type f | wc -l` y `ls data/datasets/*/`.
 - **Estimación:** 15 min.
 
+> Estado actual: **hecho** (`make setup-data` verificado: 2585 archivos, ~26 MB).
+
 ### 0.3 `pyproject.toml` + `uv.lock`
 
-- [ ] **Objetivo:** dependencias completas y reproducibles.
-- **Pasos:** revisar `pyproject.toml` (ya creado), ejecutar `uv lock`, `uv sync --all-groups`.
-- **Aceptación:** `uv lock` genera `uv.lock`; `uv sync` instala; imports de torch/transformers/fastapi funcionan.
+- [x] **Objetivo:** dependencias completas y reproducibles.
+- **Pasos:** revisar `pyproject.toml`; regenerar el lock dentro del contenedor con `make lock` si cambia una dependencia.
+- **Aceptación:** `uv.lock` existe y la imagen construye con `--frozen`; imports de torch/transformers/fastapi funcionan dentro del contenedor.
 - **Test:**
   ```bash
-  uv run python -c "import torch, transformers, pydantic, fire, tqdm, fastapi; print('ok')"
+  make run ARGS="version"
+  make shell   # dentro: uv run python -c "import torch, transformers, pydantic, fire, tqdm, fastapi; print('ok')"
   ```
 - **Estimación:** 30–60 min (descarga).
 
+> Estado actual: **hecho**. `make install`, `make lint` y `make test` funcionan; el host no necesita `uv` ni Python.
+
 ### 0.4 Dependencias de desarrollo
 
-- [ ] **Objetivo:** flake8, mypy, pytest, build.
-- **Pasos:** verificar `[dependency-groups].dev`; `uv sync --all-groups`.
-- **Aceptación:** `uv run flake8 --version`, `uv run mypy --version`, `uv run pytest --version`.
-- **Test:** los tres comandos.
+- [x] **Objetivo:** flake8, mypy, pytest, build.
+- **Pasos:** verificar `[dependency-groups].dev`; todo se ejecuta dentro de la imagen.
+- **Aceptación:** `make lint` y `make test` funcionan.
+- **Test:** `make lint && make test`.
 - **Estimación:** 10 min.
 
 ### 0.5 `.gitignore` y `.dockerignore`
 
-- [ ] **Objetivo:** no commitear datos, modelos, caches ni outputs.
-- **Pasos:** crear/verificar:
-  ```gitignore
-  __pycache__/
-  *.py[cod]
-  .venv/
-  .mypy_cache/
-  .pytest_cache/
-  .ruff_cache/
-  data/raw/
-  data/processed/
-  data/output/
-  *.npy
-  *.pkl
-  *.sqlite
-  .env
-  .DS_Store
-  ```
-  `.dockerignore`: `data/`, `.venv/`, `__pycache__/`, `.git/`, `tools/vllm-0.10.1/`, `tools/*.zip`, `*.npy`, `*.pkl`.
-- **Aceptación:** `git status` no muestra `data/` ni `.venv/`.
+- [x] **Objetivo:** no commitear datos, modelos, caches ni outputs.
+- **Pasos:** verificar que `data/raw/`, `data/processed/`, `data/output/`, `data/datasets/`, `.venv/`, caches y binarios están ignorados.
+- **Aceptación:** `git status` no muestra `data/raw/`, `data/processed/` ni `.venv/`.
 - **Test:** `git status --short`.
 - **Estimación:** 10 min.
 
 ### 0.6 Dockerfile
 
-- [ ] **Objetivo:** imagen CPU reproducible, no-root, con caches.
-- **Pasos:** revisar el Dockerfile creado; `make docker-build`.
-- **Aceptación:** build OK; `docker run --rm imagen python -c "import torch"` OK; tamaño razonable.
-- **Test:** `make docker-build` y `make docker-run ARGS="--help"`.
+- [x] **Objetivo:** imagen CPU reproducible, no-root, con caches.
+- **Pasos:** revisar el Dockerfile; `make docker-build`.
+- **Aceptación:** build OK; `make run ARGS="version"` OK; UID/GID del host respetados.
+- **Test:** `make docker-build` y `make run ARGS="version"`.
 - **Estimación:** 45–90 min (descarga/build).
+
+> Estado actual: **hecho**. Imagen `rag-against-the-machine:latest` (3.11 GB) con torch 2.14.1+cpu y usuario con UID/GID 1000.
 
 ### 0.7 Makefile
 
-- [ ] **Objetivo:** reglas obligatorias + utilidades.
-- **Pasos:** revisar targets `install`, `run`, `debug`, `clean`, `lint`, `lint-strict`; probar `make help`.
-- **Aceptación:** `make install`, `make lint`, `make clean` funcionan; `make run` ejecuta `python -m src`.
-- **Test:** `make help`, `make run ARGS="--help"` (cuando exista `src`).
+- [x] **Objetivo:** reglas obligatorias + utilidades, todo dentro de Docker.
+- **Pasos:** revisar targets `install`, `run`, `debug`, `clean`, `lint`, `lint-strict`, `test`, `setup-data`; probar `make help`.
+- **Aceptación:** el host solo necesita `make` y `docker`; `make install`, `make lint` y `make clean` funcionan.
+- **Test:** `make help`, `make run ARGS="--help"`.
 - **Estimación:** 20 min.
+
+> Estado actual: **hecho**. El Makefile es 100% container-only y añade `index`, `stats`, `show-chunk`, `test-index` y `test-bonus`.
 
 ### 0.8 `src/` esqueleto
 
-- [ ] **Objetivo:** paquete importable y CLI mínima.
-- **Pasos:** crear `src/__init__.py`, `src/__main__.py`, `src/cli.py` con una clase vacía y `fire.Fire`.
-- **Aceptación:** `uv run python -m src --help` muestra ayuda sin traceback.
-- **Test:** comando anterior.
+- [x] **Objetivo:** paquete importable y CLI mínima.
+- **Pasos:** `src/__init__.py`, `src/__main__.py`, `src/cli.py` con `fire.Fire`.
+- **Aceptación:** `make run ARGS="--help"` muestra ayuda sin traceback.
+- **Test:** `make run ARGS="--help"`.
 - **Estimación:** 20 min.
+
+> Estado actual: **hecho**, con la estructura completa por módulos (solo docstrings por ahora).
 
 ### 0.9 `AGENTS.md` + `PROJECT_STATE.json`
 
-- [ ] **Objetivo:** reanudación automática entre sesiones.
-- **Pasos:** ya creados; verificar que el JSON parsea.
-- **Aceptación:** `python -m json.tool PROJECT_STATE.json` OK.
+- [x] **Objetivo:** reanudación automática entre sesiones.
+- **Pasos:** ambos viven en `docs/`; verificar que el JSON parsea.
+- **Aceptación:** `python -m json.tool docs/PROJECT_STATE.json` OK.
 - **Test:** comando anterior.
 - **Estimación:** 5 min.
 
@@ -278,19 +269,168 @@ Regla: si una tarea bloquea a tres o más, hazla primero aunque sea aburrida (of
 - **Test:** `pytest tests/test_fixtures.py` (smoke).
 - **Estimación:** 20 min.
 
+> Estado actual: existe `tests/fixtures/README.md` con el contrato; los archivos se crean al implementar los chunkers.
+
 ### 0.11 Smoke test de Common Instructions
 
-- [ ] **Objetivo:** verificar flake8/mypy/pytest desde el minuto cero.
-- **Pasos:** crear un test trivial y un módulo tipado; `make lint`; `make test`.
+- [x] **Objetivo:** verificar flake8/mypy/pytest desde el minuto cero.
+- **Pasos:** `make lint`, `make test`.
 - **Aceptación:** todo verde.
 - **Test:** `make lint && make test`.
 - **Estimación:** 20 min.
+
+> Estado actual: **hecho** (luego de mover los docs se re-verifica; `make lint` pasa con 61 archivos y `make test` con 10 tests).
 
 ---
 
 ## 4. Fase 1 — VI.1 Indexing the codebase
 
 > Requisito: indexar el corpus en ≤ 5 min, con chunking Python y Markdown/texto, y persistir el índice.
+
+### 1.0 Guía paso a paso sin tecnicismos (qué clases crear, en qué archivo y por qué)
+
+> Esta sección es la versión explicada para empezar a programar. No es código: es el orden de trabajo y el papel de cada pieza.
+
+**La idea en una frase.** Indexar es como preparar los ficheros de una biblioteca: primero se decide qué trozos de texto merecen una ficha, luego se anota en cada ficha de qué palabras habla y dónde está exactamente ese trozo, y al final se guardan todas las fichas ordenadas para poder buscar rápido después.
+
+#### Paso 1 — Preparar las herramientas de texto
+
+**Archivos:** `src/utils/io.py` y `src/utils/text.py`.
+
+No son clases, son funciones pequeñas que usarán todos los demás pasos:
+
+- leer un archivo siempre igual, como texto y sin romperse con caracteres raros;
+- saber en qué posición empieza cada línea;
+- convertir las posiciones que da el analizador de Python a posiciones reales dentro del texto;
+- recortar un rango para que nunca se salga del archivo ni supere el límite de tamaño.
+
+**Por qué primero:** si estas posiciones están mal, todo lo demás estará mal. Es la base que hace que un resultado diga exactamente “estas líneas de este archivo”.
+
+**Cómo saber que está bien:** los tests de `tests/test_offsets.py` deben reconstruir el texto original con acentos, emojis, saltos de línea de Windows y archivos vacíos.
+
+#### Paso 2 — Crear la clase `Chunk`
+
+**Archivo:** `src/chunking/base.py`.
+
+`Chunk` representa un trozo de un archivo. Debe guardar:
+
+- de qué archivo sale;
+- dónde empieza y dónde termina dentro de ese archivo;
+- el texto de ese trozo;
+- de qué tipo es (Python, Markdown o texto normal);
+- opcionalmente, el nombre de la función o clase y la ruta de apartados del documento;
+- un identificador estable, para que el mismo trozo tenga siempre el mismo nombre.
+
+**Qué debe comprobar al construirse:** que el inicio es menor que el final, que el final no se pasa del tamaño del archivo y que el trozo no supera `max_chunk_size`. Si algo no cuadra, debe dar un error claro en lugar de guardar datos inválidos.
+
+**Por qué:** es el contrato central. Los trozos son lo único que se guarda y lo único que luego se devuelve como fuente.
+
+#### Paso 3 — Crear la clase `CorpusWalker`
+
+**Archivo:** `src/indexing/walker.py`.
+
+Su única misión es recorrer la carpeta del corpus y devolver una lista ordenada de archivos que se pueden leer como texto. Debe saltarse imágenes, binarios, `.git`, entornos virtuales y cachés. Para cada archivo devuelve su ruta lógica (la que empieza por `data/raw/vllm-0.10.1/`), su ruta real y su tamaño.
+
+**Por qué:** si el recorrido no es ordenado, dos ejecuciones producen índices distintos y los tests se vuelven impredecibles. Además, la ruta lógica es parte de la salida que corrige la moulinette y no se puede cambiar.
+
+**Cómo saber que está bien:** `tests/test_walker.py`, incluyendo el recuento real de 2585 archivos.
+
+#### Paso 4 — Crear los tres chunkers
+
+**Archivos:** `src/chunking/python_chunker.py`, `src/chunking/markdown_chunker.py` y `src/chunking/text_chunker.py`.
+
+Son tres formas distintas de cortar, y por eso el subject exige al menos dos:
+
+- `PythonChunker`: lee el archivo con el analizador de Python y corta por imports, constantes, funciones y clases. Si una clase es enorme, la parte por métodos; si una función es enorme, por bloques de instrucciones; si una línea es gigante, por caracteres. Si el archivo no es Python válido, corta por líneas en vez de rendirse.
+- `MarkdownChunker`: corta por títulos, párrafos, listas y tablas. Debe ignorar los `#` que están dentro de bloques de código. Guarda la “ruta de títulos” (por ejemplo “Serving > OpenAI”) solo para mejorar la búsqueda, sin cambiar el texto original.
+- `TextChunker`: es el comodín para `.txt`, `.yaml`, `.json`, `.sh`, `.cu`, `.h`, etc. Archivos pequeños enteros; archivos grandes por ventanas de líneas con un poco de solape.
+
+**Por qué tres:** el código, la documentación y los archivos de configuración tienen estructuras distintas. Cortarlos igual empeora la búsqueda.
+
+**Cómo saber que está bien:** cada chunker tiene su test y todos deben cumplir que ningún trozo pasa de 2000 caracteres y que el rango reconstruye exactamente el texto guardado.
+
+#### Paso 5 — Crear la clase `Tokenizer`
+
+**Archivo:** `src/indexing/tokenizer.py`.
+
+Convierte un texto en la lista de palabras que se usarán para buscar. Debe entender nombres de programación: `trust_remote_code` también produce `trust`, `remote` y `code`; `Qwen3ForCausalLM` produce partes útiles; los números y las rutas también cuentan. Quita palabras vacías del inglés (“the”, “of”…) pero nunca destruye identificadores.
+
+**Por qué:** la misma función debe usarse al indexar y al buscar. Si una usa una regla y la otra usa otra, las puntuaciones no significan nada.
+
+**Cómo saber que está bien:** `tests/test_tokenizer.py` con una tabla de casos reales del corpus.
+
+#### Paso 6 — Crear la clase `BM25Index`
+
+**Archivo:** `src/indexing/lexical.py`.
+
+Es el “buscador” matemático. Para cada palabra guarda en qué trozos aparece y cuántas veces. También guarda cuántos trozos hay, la longitud media y un peso que hace que las palabras raras valgan más que las comunes. Con eso puede puntuar una pregunta y ordenar los trozos de más a menos relevante.
+
+Debe guardar los parámetros `k1` y `b` para que el índice se pueda cargar y usar exactamente igual que cuando se construyó. No se usa una librería externa de BM25: se implementa aquí para controlar el tokenizer, los pesos y la persistencia.
+
+**Por qué:** es el corazón del mandatory. El subject exige TF-IDF o BM25 implementado por nosotros.
+
+**Cómo saber que está bien:** `tests/test_bm25.py` compara las puntuaciones con un cálculo hecho a mano sobre un corpus diminuto.
+
+#### Paso 7 — Crear la clase `IndexStore`
+
+**Archivo:** `src/indexing/store.py`.
+
+Se encarga de guardar y cargar el índice:
+
+- `chunks.jsonl`: un trozo por línea, con su ruta y su rango;
+- los datos del buscador BM25;
+- `manifest.json`: versión, parámetros usados, número de trozos, huellas de los archivos y estadísticas.
+
+Debe escribir primero en un sitio temporal y luego moverlo a su sitio final, para que un corte de luz no deje un índice a medias. Al cargar, debe comprobar que el índice existe, que la versión coincide y que el número de trozos es coherente; si no, debe explicar qué pasa sin enseñar un error técnico gigante.
+
+**Por qué:** sin un guardado fiable no se puede separar “indexar” de “buscar”, y el evaluador espera que el índice se cree una vez y se reutilice.
+
+#### Paso 8 — Crear la clase `Indexer`
+
+**Archivo:** `src/indexing/indexer.py`.
+
+Es el director del proceso. No hace el trabajo fino: llama al walker, elige el chunker correcto para cada archivo, pide al tokenizer las palabras, construye el `BM25Index` y lo entrega al `IndexStore`. Muestra barras de progreso con `tqdm` y al final imprime cuántos archivos, cuántos trozos y cuánto tiempo ha tardado.
+
+**Por qué:** tener un solo director evita que la CLI se llene de lógica y permite probar el proceso completo con un corpus pequeño.
+
+#### Paso 9 — Conectar la línea de comandos
+
+**Archivo:** `src/cli.py`.
+
+Añadir tres métodos a `RagCLI`:
+
+- `index(max_chunk_size=2000, corpus_dir=..., index_dir=...)`: valida el tamaño, llama al `Indexer` y termina con un resumen.
+- `stats()`: lee el índice y muestra archivos, trozos, longitud media y parámetros.
+- `show_chunk(...)`: imprime el texto exacto de un trozo por su identificador o por archivo y posición.
+
+**Por qué:** el subject exige que todo se pueda usar desde la terminal con Python Fire, y `make index` solo debe ser un envoltorio de ese comando.
+
+#### Paso 10 — Crear `ChunkInspector`
+
+**Archivo:** `src/indexing/inspection.py`.
+
+Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar: comprobar que un trozo empieza y termina donde debe, ver los términos más frecuentes y confirmar que las rutas son las correctas. Nunca modifica el índice.
+
+#### Orden recomendado y comprobaciones
+
+| Orden | Qué implementar | Archivo | Comprobación |
+|---|---|---|---|
+| 1 | Lectura, offsets y ventanas | `src/utils/io.py`, `src/utils/text.py` | `make test-index` (offsets) |
+| 2 | Modelo `Chunk` | `src/chunking/base.py` | `tests/test_chunk.py` |
+| 3 | Recorrido del corpus | `src/indexing/walker.py` | `tests/test_walker.py` (2585 archivos) |
+| 4 | Chunker de Python | `src/chunking/python_chunker.py` | `tests/test_python_chunker.py` |
+| 5 | Chunker de Markdown | `src/chunking/markdown_chunker.py` | `tests/test_markdown_chunker.py` |
+| 6 | Chunker de texto | `src/chunking/text_chunker.py` | `tests/test_text_chunker.py` |
+| 7 | Tokenizer | `src/indexing/tokenizer.py` | `tests/test_tokenizer.py` |
+| 8 | BM25 | `src/indexing/lexical.py` | `tests/test_bm25.py` |
+| 9 | Guardado y carga | `src/indexing/store.py` | `tests/test_store.py` |
+| 10 | Director del proceso | `src/indexing/indexer.py` | `tests/test_indexer.py` |
+| 11 | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | `make index` y `make stats` |
+| 12 | Inspección | `src/indexing/inspection.py` | `tests/test_inspect.py` |
+
+**Regla de oro:** no se pasa al paso siguiente sin que el anterior tenga su test en verde. Si un test falla por los offsets, no se arregla “más tarde” en el retrieval: se arregla ahí mismo.
+
+**Cuándo se considera terminada la Fase 1:** `make index` crea `data/processed/` en menos de 5 minutos, `make stats` muestra números coherentes, `make show-chunk` devuelve el texto exacto y todos los trozos cumplen `last - first <= 2000`.
 
 ### 1.1 Corpus walker
 
@@ -300,7 +440,7 @@ Regla: si una tarea bloquea a tres o más, hazla primero aunque sea aburrida (of
   - Filtrar archivos y extensiones permitidas.
   - Ignorar `.git`, `__pycache__`, `.venv`, binarios, imágenes.
   - Devolver `(path, rel_path, size)`.
-- **Aceptación:** 2874 archivos detectados; ningún binario; orden estable.
+- **Aceptación:** 2585 archivos regulares detectados (recuento real verificado); ningún binario; orden estable.
 - **Test:** `tests/test_walker.py` con fixtures y conteo real.
 - **Estimación:** 45 min.
 
@@ -1919,32 +2059,34 @@ Métricas a registrar siempre:
 ### 19.1 Instalación
 
 ```bash
-uv sync --all-groups
-uv run python -c "import torch, transformers, sentence_transformers, fastapi; print('ok')"
+make install          # construye la imagen y ejecuta uv sync --frozen dentro
+make run ARGS="version"
+# El evaluador ejecuta directamente:
+# uv sync && uv run python -m src --help
 ```
 
 ### 19.2 Datos
 
 ```bash
 make setup-data
-find data/raw/vllm-0.10.1 -type f | wc -l   # 2874
+find data/raw/vllm-0.10.1 -type f | wc -l   # 2585
 ls data/datasets/AnsweredQuestions data/datasets/UnansweredQuestions
 ```
 
 ### 19.3 Index
 
 ```bash
-time uv run python -m src index --max_chunk_size 1200
-time uv run python -m src index --max_chunk_size 1200 --incremental
-time uv run python -m src index --max_chunk_size 1200 --semantic
+time make index MAX_CHUNK_SIZE=1200
+time make index MAX_CHUNK_SIZE=1200 INDEX_ARGS=--incremental
+time make index MAX_CHUNK_SIZE=1200 INDEX_ARGS=--semantic
+make stats
 ```
 
 ### 19.4 Search
 
 ```bash
-uv run python -m src search "How to configure the OpenAI server?" --k 5
-uv run python -m src search "What is the default value of trust_remote_code?" --k 10 --json
-```
+make search Q="How to configure the OpenAI server?" K=5
+make search Q="What is the default value of trust_remote_code?" K=10
 
 ### 19.5 Batch
 
@@ -2024,7 +2166,7 @@ make docker-lint
 
 | Riesgo | Prob. | Impacto | Mitigación |
 |---|---|---|---|
-| Disco insuficiente | Alta | Bloqueante | Liberar ≥8 GB; torch CPU; cache externo |
+| Disco insuficiente | Baja | Bloqueante | Resuelto: ~110 GB libres; torch CPU; cache externo |
 | Recall docs <80 | Media | Falla mandatory | Chunking por headings, path boost, hybrid, grid |
 | Recall code <50 | Media | Falla mandatory | Tokenizer code-aware, AST, symbol boost |
 | Spans >2000 | Media | Output inválido | Validación en Chunk + clamp + tests |

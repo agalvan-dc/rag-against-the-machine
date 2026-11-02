@@ -69,7 +69,7 @@ exclude = [
     "tools",
 ]
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 warn_return_any = true
 warn_unused_ignores = true
 warn_unused_configs = true
@@ -107,6 +107,7 @@ addopts = "-ra --strict-markers"
 markers = [
     "slow: long-running tests (real corpus or model)",
     "integration: multi-module integration tests",
+    "bonus: optional bonus-only tests",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:torch.*",

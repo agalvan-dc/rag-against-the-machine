@@ -7,9 +7,11 @@ A Retrieval-Augmented Generation (RAG) system that indexes the
 exact passages that answer a question, and generates a grounded answer with
 `Qwen/Qwen3-0.6B` on CPU only.
 
-> **Status:** scaffolding and design are complete; the implementation is in
-> progress. Sections marked with `TODO` are filled in as the corresponding
-> milestone in [`PLANNING.md`](PLANNING.md) is validated.
+> **Status:** Phase 0 (environment, Docker, data layout and scaffolding) is
+> complete. Phase 1 (indexing) is the current milestone. Sections marked with
+> `TODO` are filled in as the corresponding milestone in
+> [`docs/PLANNING.md`](docs/PLANNING.md) is validated; the next concrete steps
+> are in [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md).
 
 ---
 
@@ -81,14 +83,17 @@ length is always `last - first`.
 | Path | Responsibility |
 | --- | --- |
 | `src/models.py` | Pydantic contracts: `MinimalSource`, `UnansweredQuestion`, `AnsweredQuestion`, `RagDataset`, `MinimalSearchResults`, `MinimalAnswer`, `StudentSearchResults`, `StudentSearchResultsAndAnswer`. |
-| `src/chunking/` | `base.py` (offset helpers), `python_chunker.py` (AST), `markdown_chunker.py` (headings, fences, tables), `text_chunker.py` (sliding window). |
-| `src/indexing/` | `tokenizer.py` (code-aware), `lexical.py` (BM25 + postings), `semantic.py` (bonus embeddings), `store.py` (atomic persistence), `indexer.py` (orchestration). |
-| `src/retrieval/` | `retriever.py` (top-k, RRF fusion, neighbour expansion), `cache.py` (bonus query cache). |
-| `src/generation/` | `context.py` (span reading, token budget), `llm.py` (Qwen3 loading and prompting). |
-| `src/pipeline.py` | `search_dataset`, `answer_dataset` orchestration. |
+| `src/config.py` | Paths, defaults and validation shared by every command; no hard-coded corpus or dataset paths. |
+| `src/chunking/` | `base.py` (Chunk model + offsets), `python_chunker.py` (AST), `markdown_chunker.py` (headings, fences, tables), `text_chunker.py` (sliding window fallback). |
+| `src/indexing/` | `walker.py` (deterministic corpus walk), `tokenizer.py` (code-aware), `lexical.py` (BM25 + postings), `semantic.py` (bonus embeddings), `incremental.py` (bonus 3), `store.py` (atomic persistence + manifest), `indexer.py` (orchestration), `inspection.py` (`stats`/`show_chunk`). |
+| `src/retrieval/` | `retriever.py` (top-k, neighbour expansion), `hybrid.py` (bonus RRF), `cache.py` (bonus query cache), `router.py` (optional docs/code routing). |
+| `src/generation/` | `context.py` (span reading, token budget), `prompt.py` (templates), `llm.py` (Qwen3 loading and generation). |
+| `src/utils/` | `io.py` (UTF-8 reads, atomic writes), `text.py` (offsets/windows), `paths.py` (path + extension policy), `logging_utils.py` (errors without tracebacks). |
+| `src/pipeline.py` | `search_dataset`, `answer_dataset`, `evaluate` orchestration. |
 | `src/evaluation.py` | Local recall@k with IoU matching. |
 | `src/api.py` | Bonus: FastAPI application. |
 | `src/cli.py` | Fire command surface and error handling. |
+| `tests/` | Unit, integration and bonus tests; `tests/fixtures/` holds tiny synthetic inputs. |
 
 ---
 
@@ -140,7 +145,7 @@ is at least **0.05**.
 
 | Metric | Target | Measured |
 | --- | --- | --- |
-| Indexing time (2874 files) | ≤ 300 s | `TODO` |
+| Indexing time (2585 files) | ≤ 300 s | `TODO` |
 | 200 queries (warm) | ≤ 90 s | `TODO` |
 | Recall@5 — docs | ≥ 80% | `TODO` |
 | Recall@5 — code | ≥ 50% | `TODO` |
@@ -165,8 +170,10 @@ is at least **0.05**.
   IoU threshold absorbs the negligible off-by-one risk.
 - **Atomic index writes.** The index is written to a temporary directory and
   renamed, so an interrupted run never leaves a corrupt store.
-- **`uv` everywhere.** Same tool on the host and in the container; `uv.lock`
-  makes the evaluator's `uv sync` deterministic.
+- **`uv` as the single dependency manager.** `pyproject.toml` and `uv.lock`
+  drive both the container image and the evaluator's host `uv sync`, so the
+  environment is reproducible in either place. The `Makefile` always invokes
+  `uv` inside the image, never on the host.
 
 ---
 
@@ -183,31 +190,37 @@ is at least **0.05**.
 
 ### Requirements
 
-- Python ≥ 3.10 (3.12 recommended)
-- [`uv`](https://docs.astral.sh/uv/)
-- ~4 GB of free disk for the CPU wheels and the Qwen3 weights
+- Docker Engine with BuildKit (24 or newer) and `make`
+- ~5 GB of free disk for the CPU image plus the Hugging Face cache
+- No host Python, `uv`, `flake8`, `mypy` or `pytest` installation is needed
 - No GPU required
 
-If the home partition is small, keep the environment and the model cache on a
-bigger volume. `uv` honours `UV_PROJECT_ENVIRONMENT` and `HF_HOME`; the Makefile
-forwards `HF_HOME` to every command:
+Every target in the `Makefile` runs inside the project image. The host only
+runs `make` and `docker`. The official evaluator can still execute
+`uv sync` and `uv run` directly from the repository root: `pyproject.toml`
+and `uv.lock` remain the single source of truth and the image is built from
+the same lockfile. Nothing in `src/` depends on Docker.
+
+If the home partition is small, keep the model cache on a bigger volume:
 
 ```bash
-export UV_PROJECT_ENVIRONMENT=/big/disk/rag-venv
-export HF_HOME=/big/disk/rag-hf
-make install
+make install HF_CACHE=/big/disk/rag-hf
+make setup-data HF_CACHE=/big/disk/rag-hf
 ```
 
-`HF_HOME` can also be passed per command:
-`make answer Q="..." HF_HOME=/big/disk/rag-hf`.
+`HF_CACHE` defaults to `$HOME/.cache/huggingface` and is mounted at
+`/cache/huggingface` inside the container, so weights are downloaded once.
 
 ### Install
 
 ```bash
-uv sync --all-groups
+make install           # builds the image and runs uv sync inside it
 make setup-data        # copies the corpus and datasets into data/
 make model-warmup      # optional: pre-download Qwen3-0.6B and MiniLM
 ```
+
+The image is built with the host UID/GID, so the index, outputs and caches
+created in the bind mount belong to you and not to root.
 
 `make setup-data` builds the layout the evaluator expects:
 
@@ -252,8 +265,10 @@ make evaluate \
 
 ### Mandatory Makefile rules
 
+All of them run inside Docker:
+
 ```bash
-make install       # uv sync --all-groups
+make install       # builds the image; dependencies are synced with uv
 make run ARGS="search \"LoRA\" --k 5"
 make debug ARGS="search \"LoRA\" --k 5"
 make clean
@@ -261,19 +276,22 @@ make lint          # flake8 + mypy with the subject flags
 make lint-strict   # mypy --strict
 ```
 
-### Docker (optional)
+### Container details
 
 ```bash
-make docker-build
-make docker-run ARGS='search "LoRA" --k 5'
-make docker-shell
-make docker-lint
-make docker-test
+make docker-build       # build the image
+make shell              # interactive bash inside the container
+make stop               # stop the HTTP API container
+make docker-clean       # remove container and image
+make rebuild            # remove and rebuild the image
 ```
 
 The image is CPU-only and does not bake in the corpus, the index or the model
-weights; they are mounted at runtime through the Makefile targets. Cache
-directories are shared with the host to avoid re-downloading the model.
+weights; the repository is bind-mounted at `/app` and the Hugging Face/uv
+caches are mounted at runtime. The corpus under `tools/` is therefore copied
+by `make setup-data` exactly as the evaluator expects, without bloating the
+image. `make serve` publishes port `8000` (override with `PORT=...`) and binds
+inside the container to `0.0.0.0` so the host can reach it.
 
 ---
 
@@ -360,8 +378,8 @@ structure plus generated answers under
 AI assistance was used for:
 
 - **Design and planning.** Structuring the implementation plan
-  ([`PLANNING.md`](PLANNING.md)) and the theory reference
-  ([`THEORY.md`](THEORY.md)), including the choice of BM25, chunking
+  ([`PLANNING.md`](docs/PLANNING.md)) and the theory reference
+  ([`THEORY.md`](docs/THEORY.md)), including the choice of BM25, chunking
   parameters, IoU matching and the bonus roadmap.
 - **Scaffolding.** Drafting `pyproject.toml`, `uv.lock`, `Dockerfile`,
   `Makefile`, lint configuration and the `src/` module skeleton.
@@ -380,10 +398,12 @@ ground-truth datasets are used only for evaluation, never at query time.
 
 | File | Contents |
 | --- | --- |
-| [`rag.md`](rag.md) | The 42 subject (authoritative requirements). |
-| [`THEORY.md`](THEORY.md) | Full theory: RAG, BM25, chunking, embeddings, Qwen3, evaluation, bonuses. |
-| [`PLANNING.md`](PLANNING.md) | Chapter-by-chapter plan, acceptance criteria and calendar. |
-| [`PROJECT_STATE.json`](PROJECT_STATE.json) | Compact project state for resuming work. |
+| [`docs/rag.md`](docs/rag.md) | The 42 subject (authoritative requirements). |
+| [`docs/THEORY.md`](docs/THEORY.md) | Full theory: RAG, BM25, chunking, embeddings, Qwen3, evaluation, bonuses. |
+| [`docs/PLANNING.md`](docs/PLANNING.md) | Chapter-by-chapter plan, acceptance criteria, calendar and the plain-language indexing guide. |
+| [`docs/PROJECT_STATE.json`](docs/PROJECT_STATE.json) | Compact project state for resuming work. |
+| [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md) | Current state and the exact next implementation steps. |
+| [`docs/AGENTS.md`](docs/AGENTS.md) | Bootstrap rules for AI-assisted sessions. |
 
 ---
 

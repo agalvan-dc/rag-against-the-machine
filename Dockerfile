@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1.7
 
 # ---------------------------------------------------------------------------
-# RAG against the machine — CPU-only image
+# RAG against the machine - CPU-only image
 #
-# Build:
-#   docker build -t rag-against-the-machine .
-# Run:
-#   docker run --rm -it --user "$(id -u):$(id -g)" \
-#     -e HOME=/tmp -e HF_HOME=/cache/huggingface \
-#     -v "$PWD:/app" -v "$HOME/.cache/huggingface:/cache/huggingface" \
-#     rag-against-the-machine --help
+# The Makefile builds this image with USER_UID/USER_GID matching the host
+# developer, so every file written to the bind-mounted repository is owned by
+# the right user. Nothing is executed on the host directly.
+#
+# Build (normally through make install):
+#   docker build --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g) \
+#     -t rag-against-the-machine .
 #
 # The corpus, index, datasets and outputs are mounted at runtime; they are
 # deliberately not baked into the image (see .dockerignore).
@@ -30,27 +30,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TOKENIZERS_PARALLELISM=false \
     PATH="/opt/venv/bin:$PATH"
 
-# libgomp1 is required by the PyTorch CPU wheels; curl is useful for the
-# bonus HTTP API healthcheck and for debugging inside the container.
+# libgomp1 is required by the PyTorch CPU wheels; findutils powers `make clean`
+# from inside the container; curl helps with the bonus HTTP API healthcheck.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
+        findutils \
         libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=uv /uv /uvx /bin/
-
-ARG USERNAME=appuser
-ARG USER_UID=1000
-ARG USER_GID=1000
-
-RUN groupadd --gid "${USER_GID}" "${USERNAME}" \
-    && useradd --uid "${USER_UID}" --gid "${USER_GID}" \
-        --create-home --shell /bin/bash "${USERNAME}" \
-    && mkdir -p /app /cache/uv /cache/huggingface \
-    && chown -R "${USERNAME}:${USERNAME}" /app /cache \
-    && chmod -R 0777 /cache
 
 WORKDIR /app
 
@@ -58,17 +48,26 @@ WORKDIR /app
 # --no-install-project keeps this layer independent from src/.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/cache/uv,sharing=locked \
-    uv sync --frozen --all-groups --no-install-project \
-    && chmod -R a+rX /opt/venv
+    uv sync --frozen --all-groups --no-install-project
+
+# The application user is created after the dependency layer so changing the
+# host UID/GID does not invalidate the expensive torch download.
+ARG USERNAME=appuser
+ARG USER_UID=1000
+ARG USER_GID=1000
+
+RUN groupadd --gid "${USER_GID}" "${USERNAME}" \
+    && useradd --uid "${USER_UID}" --gid "${USER_GID}" \
+        --create-home --shell /bin/bash "${USERNAME}" \
+    && mkdir -p /cache/uv /cache/huggingface \
+    && chown -R "${USERNAME}:${USERNAME}" /cache /opt/venv
 
 # Application layer.
 COPY . /app
 RUN chown -R "${USERNAME}:${USERNAME}" /app
 
-# Default runtime user. The Makefile overrides it with the host UID/GID so
-# mounted outputs are owned by the developer and not by root.
 USER ${USERNAME}
 
 EXPOSE 8000
 
-CMD ["python", "-m", "src"]
+CMD ["uv", "run", "--no-sync", "--frozen", "python", "-m", "src"]
