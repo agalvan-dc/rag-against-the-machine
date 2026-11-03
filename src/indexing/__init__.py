@@ -11,7 +11,23 @@ calls that layer.
 
 from __future__ import annotations
 
-from .tokenizer import Tokenizer
+from .lexical import BM25Index
+from .store import (
+    BM25_FILE,
+    CHUNKER_VERSION,
+    CHUNKS_FILE,
+    FORMAT_VERSION,
+    MANIFEST_FILE,
+    ArtifactInfo,
+    FileFingerprint,
+    IndexManifest,
+    IndexStore,
+    LoadedIndex,
+    compute_fingerprint,
+    fingerprint_file,
+    hash_file,
+)
+from .tokenizer import TOKENIZER_VERSION, Tokenizer
 from .walker import (
     DEFAULT_IGNORED_DIRS,
     DEFAULT_TEXT_EXTENSIONS,
@@ -20,9 +36,24 @@ from .walker import (
 )
 
 __all__ = [
+    "BM25Index",
+    "BM25_FILE",
+    "CHUNKER_VERSION",
+    "CHUNKS_FILE",
     "CorpusFile",
     "CorpusWalker",
     "DEFAULT_IGNORED_DIRS",
     "DEFAULT_TEXT_EXTENSIONS",
+    "FORMAT_VERSION",
+    "FileFingerprint",
+    "ArtifactInfo",
+    "IndexManifest",
+    "IndexStore",
+    "LoadedIndex",
+    "MANIFEST_FILE",
+    "TOKENIZER_VERSION",
     "Tokenizer",
+    "compute_fingerprint",
+    "fingerprint_file",
+    "hash_file",
 ]

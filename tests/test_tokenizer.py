@@ -298,3 +298,21 @@ def test_tokenize_chunk_includes_metadata(
     assert "entrypoints" in tokens
     assert "serving" in tokens
     assert "openai" in tokens
+
+
+def test_config_is_stable_for_equal_settings() -> None:
+    """Two tokenizers with the same options expose the same configuration."""
+    assert Tokenizer().config() == Tokenizer().config()
+
+
+def test_config_changes_with_stopwords_and_stemming() -> None:
+    """Settings that change tokenisation change the fingerprint input."""
+    base = Tokenizer().config()
+
+    assert Tokenizer(stopwords={"custom"}).config() != base
+    assert Tokenizer(use_stemming=True).config() != base
+    assert Tokenizer(min_stem_length=4).config() != base
+    assert base["version"] == 1
+    assert base["use_stemming"] is False
+    assert base["min_stem_length"] == 6
+    assert len(str(base["stopwords_sha256"])) == 64

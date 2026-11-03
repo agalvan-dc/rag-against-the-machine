@@ -9,6 +9,7 @@ retrieval and generation.
 from __future__ import annotations
 
 from .io import (
+    atomic_write_bytes,
     atomic_write_text,
     ensure_dir,
     read_json,
@@ -26,6 +27,7 @@ from .text import (
 )
 
 __all__ = [
+    "atomic_write_bytes",
     "atomic_write_text",
     "clamp_span",
     "ensure_dir",

@@ -20,9 +20,13 @@
 - **Fase 1, paso 2 terminado:** `Chunk` en `src/chunking/base.py` con validación, identificador estable, `from_span` y `search_text`.
 - **Fase 1, paso 3 terminado:** `CorpusFile` y `CorpusWalker` en `src/indexing/walker.py`; recorrido determinista, allowlist de 16 extensiones, prefijo lógico intacto.
 - **Fase 1, paso 4 terminado:** `PythonChunker`, `MarkdownChunker` y `TextChunker`, más `BaseChunker` y `line_windows` en `src/chunking/base.py`.
-- **Fase 1, paso 5 terminado:** `Tokenizer` implementado en `src/indexing/tokenizer.py`. Los 26 tests de `tests/test_tokenizer.py` están en verde: NFKC, identificadores completos y partes, camelCase/snake_case/kebab, versiones, rutas, stopwords, Unicode, deduplicación de query y metadata de chunk.
-- **Los `__init__.py` de `src.utils`, `src.chunking` e `src.indexing` ya reexportan las piezas terminadas** (`Tokenizer`, chunkers, `Chunk`, `CorpusWalker`, utilidades de I/O y texto), así que el resto del proyecto puede importarlas desde el paquete.
-- **120 tests de Fase 1**: 119 pasan y 1 es un falso negativo de entorno. Los 94 anteriores siguen verdes, los 26 del tokenizer también. `tests/test_walker.py::test_real_corpus_count_and_prefix` falla solo porque el workspace contiene 2874 archivos en `data/raw` (289 extras del corpus, ignorados por `.gitignore`), no 2585; no es un fallo de código.
+- **Fase 1, paso 5 terminado:** `Tokenizer` implementado en `src/indexing/tokenizer.py`. Los 29 tests de `tests/test_tokenizer.py` están en verde: NFKC, identificadores completos y partes, camelCase/snake_case/kebab, versiones, rutas, stopwords, Unicode, deduplicación de query, metadata de chunk y estabilidad del fingerprint de configuración.
+- **Fase 1, paso 6 terminado:** `BM25Index` implementado en `src/indexing/lexical.py` y exportado desde `src.indexing`. Construye postings, `df`, longitudes, `avgdl` e IDF precalculado; puntúa con `score`; ordena con `search`; y se serializa con `to_dict`/`from_dict`. Los 60 casos de `tests/test_bm25.py` están en verde.
+- **Fase 1, paso 7 terminado:** `IndexStore` implementado en `src/indexing/store.py`. Guarda `chunks.jsonl`, `bm25.json.gz` (gzip nivel 6) y `manifest.json` como una generación completa con staging, swap atómico, backup recuperable, checksums SHA-256 y fingerprint estable. Los 35 casos de `tests/test_store.py` están en verde.
+- **Los `__init__.py` de `src.utils`, `src.chunking` e `src.indexing` ya reexportan las piezas terminadas** (`Tokenizer`, `BM25Index`, chunkers, `Chunk`, `CorpusWalker`, utilidades de I/O y texto), así que el resto del proyecto puede importarlas desde el paquete.
+- **Optimización de chunking terminada:** el chunker de Python adjunta comentarios de cabecera, comentarios entre definiciones, comentarios inline y cola del archivo; el de texto empaqueta párrafos completos antes de usar ventanas. Los huecos de cobertura bajaron de 1.642 a 20 archivos y el chunking del corpus completo pasó de 10,0 s a 2,4 s.
+- **Vista previa del indexado terminada:** `src/indexing/inspection.py` construye chunks y BM25 en memoria y formatea spans, estadísticas y ranking de una query. El comando `inspect_chunks` de `src/cli.py` permite inspeccionarlo sin `IndexStore` ni retrieval.
+- **254 tests de Fase 1, todos en verde (254 passed).** El test de recuento real del corpus ahora deriva el número esperado de archivos de la propia copia de trabajo y exige los mínimos comprometidos (2585 archivos / 2489 indexables), así que los archivos extra ignorados por `.gitignore` ya no producen un falso negativo.
 - Flake8 + mypy limpios con los flags obligatorios en `src` y `tests` (62 archivos); ejecutados con el `.venv` del proyecto porque la imagen Docker no estaba construida en esta sesión.
 - Estructura completa de `src/` y `tests/`, incluidos los cinco bonus, **solo con docstrings** (sin lógica todavía).
 - `README.md` en la raíz, en inglés y con las secciones del Chapter VIII (métricas pendientes).
@@ -30,7 +34,7 @@
 
 ### Lo que falta para cerrar la Fase 1
 
-Los pasos 1 a 5 están cerrados. La indexación todavía **no se ejecuta**: falta implementar BM25, la persistencia, el orquestador y los comandos. `make index` fallará hasta cerrar esos pasos.
+Los pasos 1 a 7 están cerrados: el índice ya se puede guardar y cargar de forma atómica y validada. La indexación persistente todavía **no se ejecuta de extremo a extremo**: falta implementar el orquestador `Indexer` y los comandos `index`, `stats` y `show_chunk`. Mientras tanto, `inspect_chunks` permite validar visualmente el chunking y BM25 sin escribir en disco, y `IndexStore` ya está listo para que el `Indexer` lo use.
 
 ---
 
@@ -45,13 +49,13 @@ No se salta un paso hasta que su test esté en verde.
 | 3 | ✅ | `CorpusWalker` | `src/indexing/walker.py` | Lista los archivos de texto en orden estable | `tests/test_walker.py` |
 | 4 | ✅ | `PythonChunker` | `src/chunking/python_chunker.py` | Corta código por funciones, clases, imports y constantes | `tests/test_python_chunker.py` |
 | 5 | ✅ | `MarkdownChunker` | `src/chunking/markdown_chunker.py` | Corta documentación por títulos, párrafos, listas y tablas | `tests/test_markdown_chunker.py` |
-| 6 | ✅ | `TextChunker` | `src/chunking/text_chunker.py` | Corta el resto de archivos por ventanas de líneas | `tests/test_text_chunker.py` |
+| 6 | ✅ | `TextChunker` | `src/chunking/text_chunker.py` | Corta el resto de archivos por párrafos y, si hace falta, por ventanas | `tests/test_text_chunker.py` |
 | 7 | ✅ | `Tokenizer` | `src/indexing/tokenizer.py` | Convierte texto en palabras, entendiendo nombres de código, rutas y versiones | `tests/test_tokenizer.py` |
-| 8 | 🧪 | `BM25Index` | `src/indexing/lexical.py` | Construye el buscador y puntúa la relevancia; `test_bm25.py` solo tiene el docstring de especificación | `tests/test_bm25.py` |
-| 9 |  | `IndexStore` | `src/indexing/store.py` | Guarda y carga el índice sin dejarlo a medias | `tests/test_store.py` |
+| 8 | ✅ | `BM25Index` | `src/indexing/lexical.py` | Construye el buscador y puntúa la relevancia | `tests/test_bm25.py` |
+| 9 | ✅ | `IndexStore` | `src/indexing/store.py` | Guarda y carga el índice sin dejarlo a medias | `tests/test_store.py` |
 | 10 |  | `Indexer` | `src/indexing/indexer.py` | Orquesta todos los pasos y muestra progreso | `tests/test_indexer.py` |
-| 11 |  | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | Envoltorio de terminal con Python Fire | `make index` |
-| 12 |  | `ChunkInspector` | `src/indexing/inspection.py` | Inspecciona el índice sin modificarlo | `tests/test_inspect.py` |
+| 11 | 🟡 | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | `inspect_chunks` ya funciona; faltan los comandos sobre el índice persistido | `tests/test_cli.py` |
+| 12 | 🟡 | `ChunkInspector` | `src/indexing/inspection.py` | Vista previa de chunking/BM25 en memoria; faltan `stats` y `show_chunk` | `tests/test_inspect.py` |
 
 ### Pasos 3 y 4 completados
 
@@ -67,9 +71,9 @@ No se salta un paso hasta que su test esté en verde.
 
 - `BaseChunker` valida `1 <= max_chunk_size <= 2000` y define el contrato `chunk(text, *, file_path) -> list[Chunk]`.
 - `line_windows` parte por líneas cuando puede y por caracteres cuando no; es la base de los tres fallbacks.
-- `PythonChunker` usa `ast`, incluye decoradores, agrupa nodos pequeños y divide clases/funciones enormes o archivos con `SyntaxError`.
+- `PythonChunker` usa `ast`, incluye decoradores, agrupa nodos pequeños y divide clases/funciones enormes o archivos con `SyntaxError`. También adjunta al siguiente bloque los comentarios de cabecera, los comentarios entre definiciones, el comentario inline de la línea del nodo y la cola del archivo.
 - `MarkdownChunker` detecta headings fuera de fences y front matter, construye breadcrumbs y empaqueta secciones por bloques.
-- `TextChunker` devuelve un chunk si el archivo cabe; si no, ventanas de líneas con overlap 120 y fallback por caracteres para JSON minificado.
+- `TextChunker` devuelve un chunk si el archivo cabe; si no, empaqueta párrafos completos (runs de líneas no vacías) y solo usa ventanas de líneas con overlap 120 cuando un párrafo supera el límite. Los huecos entre párrafos no se indexan porque no contienen términos.
 - Todos los chunks cumplen `0 <= first < last <= len(text)`, `text == original[first:last]` y `length <= max_chunk_size`.
 
 ### Cerrado: paso 5 — `Tokenizer`
@@ -82,17 +86,106 @@ No se salta un paso hasta que su test esté en verde.
 
 **Test:** `tests/test_tokenizer.py` con 26 casos reales (`Qwen3ForCausalLM`, `FP8_MIN`, rutas, Unicode, stopwords y metadata de chunk).
 
-### Siguiente: paso 6 — `BM25Index`
+### Cerrado: paso 6 — `BM25Index`
 
 **Archivo:** `src/indexing/lexical.py`.
 
-**Estado:** pendiente. `tests/test_bm25.py` todavía es un docstring de especificación; primero hay que escribir los casos, luego implementar.
+**Estado:** implementado y verde. Construye un índice invertido en Python puro sobre los `Chunk` ya tokenizados. Para cada término guarda la lista de `(chunk_index, tf)`; para cada chunk guarda su longitud en tokens; y globalmente guarda `n_chunks`, `avgdl`, `df` e IDF precalculado. Al buscar acumula la puntuación BM25 de los términos de la query y devuelve los `k` mejores con desempate determinista por índice ascendente.
 
-**Qué debe hacer:** construir un índice invertido en Python puro sobre los `Chunk` ya tokenizados. Para cada término guarda la lista de `(chunk_index, tf)`; para cada chunk guarda su longitud; y globalmente guarda `n_chunks`, `avgdl`, `df` e IDF precalculado. Al buscar acumula la puntuación BM25 de los términos de la query y devuelve los `k` mejores con desempate determinista.
+**Contrato:** `BM25Index(k1=1.5, b=0.75)` expone `build(tokenized_docs)`, `from_chunks(chunks, tokenizer)`, `idf(term)`, `score(query_tokens, chunk_index)`, `search(query_tokens, k)`, `to_dict()`, `from_dict(payload)` y `__len__`. Los atributos públicos son `k1`, `b`, `postings`, `doc_lengths`, `df`, `idf_scores`, `n_chunks` y `avgdl`.
 
-**Contrato mínimo:** parámetros `k1` (por defecto 1.5) y `b` (por defecto 0.75) persistidos junto al índice; `build(chunks, tokenizer)`, `search(tokens, k)`, `score(...)` y serialización/deserialización de postings. El detalle está en `PLANNING.md`, sección 1.11, y la teoría en `THEORY.md`.
+**Detalles que importan:**
 
-**Test:** `tests/test_bm25.py` debe comparar postings, `df`, `avgdl`, IDF y scores con un cálculo manual sobre 3–4 chunks diminutos; además `k=0` devuelve lista vacía y un término inexistente puntúa 0 sin romper.
+- `df` cuenta chunks, no apariciones; `adapter` repetido dos veces en un chunk suma `df=1` para ese chunk.
+- `doc_lengths` cuenta tokens con duplicados, así que la normalización por longitud es la de BM25.
+- `idf = ln(1 + (N - df + 0.5) / (df + 0.5))`, precalculado en `build`.
+- `score` y `search` ignoran términos repetidos en la query para no multiplicar el score.
+- `k <= 0`, query vacía, índice vacío o `avgdl == 0` devuelven `[]`.
+- `search` no devuelve chunks con score cero; los empates se ordenan por índice ascendente.
+- `to_dict` solo usa valores serializables a JSON; `from_dict` valida el payload y recalcula `df`, `idf_scores`, `n_chunks` y `avgdl` desde postings y longitudes.
+
+**Test:** `tests/test_bm25.py` con 60 casos: postings, `df`, longitudes, `avgdl`, IDF compartido y único, scores manuales, ranking, empates, `k=0`, término ausente, índice vacío, rebuild, determinismo, parámetros inválidos y round-trip JSON.
+
+### Cerrado: optimización de chunking y vista previa
+
+**Archivos:** `src/chunking/python_chunker.py`, `src/chunking/text_chunker.py`, `src/indexing/inspection.py` y `src/cli.py`.
+
+**Qué se optimizó:**
+
+- Python: cada nodo de primer nivel recibe el contexto no blanco que lo precede, así que los comentarios de cabecera, los comentarios entre definiciones y la cola del archivo llegan al índice. El comentario inline de la línea del nodo también se conserva. Los huecos formados solo por whitespace no generan chunks vacíos.
+- Texto y configuración: se empaquetan párrafos completos, entendidos como runs de líneas no vacías, antes de recurrir a ventanas. Solo un párrafo mayor que `max_chunk_size` se parte con `line_windows` y overlap 120. Los separadores en blanco no se indexan.
+- Markdown no cambió: ya cortaba por secciones y párrafos. La medición confirma que su estrategia sigue siendo la adecuada.
+
+**Medición sobre el corpus local (2.777 archivos indexables, 26.944 chunks):**
+
+| Métrica | Antes | Después |
+|---|---:|---:|
+| Tiempo de chunking | 10,0 s | 2,4 s |
+| Chunks | 26.463 | 26.944 |
+| Longitud media / mediana | 937,5 / 946 | 931,4 / 954 |
+| p95 / máximo | 1.984 / 2.000 | 1.968 / 2.000 |
+| Archivos con huecos de cobertura | 1.642 | 20 |
+| Chunks que empiezan a mitad de línea | 2.923 | 2.563 |
+| Chunks que terminan a mitad de línea | 246 | 60 |
+
+Los 20 huecos restantes son BOM/whitespace inicial y un newline final, no contenido perdido. Todos los spans siguen cumpliendo `0 <= first < last <= len(text)` y `length <= max_chunk_size`.
+
+**Vista previa:** `src/indexing/inspection.py` expone `chunker_for_path`, `collect_chunks`, `format_index_summary`, `format_chunk_report`, `format_query_report` y `build_preview_report`. Construye el índice BM25 en memoria, nunca escribe en `data/processed` y no depende de retrieval. El comando de `src/cli.py` es:
+
+```bash
+uv run python -m src inspect_chunks data/raw/vllm-0.10.1/vllm/entrypoints/llm.py \
+  --limit 10 --query "openai server" --k 5
+```
+
+Dentro del flujo container-only del proyecto:
+
+```bash
+make inspect-chunks CHUNK_ARGS="--path data/raw/vllm-0.10.1/vllm/entrypoints/llm.py --limit 10 --query 'openai server' --k 5"
+```
+
+Para revisar un directorio sin recorrerlo entero:
+
+```bash
+uv run python -m src inspect_chunks data/raw/vllm-0.10.1/docs \
+  --max_files 5 --max_chunk_size 1200 --limit 10
+```
+
+La salida muestra estadísticas (archivos, chunks, longitudes, idiomas, parámetros BM25 y términos más frecuentes), una tabla con `#`, caracteres, tokens, lenguaje, span, símbolo/breadcrumb, ruta y preview, y opcionalmente el ranking BM25 de la query. `limit` controla cuántos chunks se imprimen y `max_files` limita cuántos archivos de un directorio se leen.
+
+**Tests:** 16 casos en `tests/test_inspect.py` (selección de chunker, recolección archivo/directorio, límites, spans exactos, estadísticas, tabla, ranking, queries vacías/desconocidas, path inexistente y truncado) y 2 casos de wiring en `tests/test_cli.py`.
+
+### Cerrado: paso 7 — `IndexStore`
+
+**Archivo:** `src/indexing/store.py`. **Tests:** `tests/test_store.py`.
+
+**Estado:** implementado y verde. Guarda una generación completa en tres artefactos y la carga validando todo lo que puede corromperse:
+
+| Archivo | Contenido |
+|---|---|
+| `chunks.jsonl` | Un chunk por línea con `file_path`, `first`, `last`, `text`, `lang`, `symbol`, `breadcrumb` y `tf`. |
+| `bm25.json.gz` | `to_dict()` de `BM25Index` en JSON canónico comprimido con gzip nivel 6. |
+| `manifest.json` | `format_version`, `created_at`, `fingerprint`, `n_chunks`, `n_files`, `max_chunk_size`, `chunker_version`, `k1`, `b`, configuración del tokenizer, hashes/tamaños por archivo, checksums de artefactos y estadísticas. |
+
+**Escritura atómica por generación:** `save()` crea un directorio `.index.staging-*`, escribe `chunks.jsonl`, `bm25.json.gz` y, al final, `manifest.json`. Después intercambia el directorio completo con `os.replace` y conserva el anterior como `.index.backup-*` hasta que el swap termina. Si falla antes del swap, borra el staging; si falla durante el swap, restaura el backup. `load()` recupera un backup si el proceso murió entre los dos renombrados.
+
+**Contrato:** `IndexStore(index_dir)` expone `save(...)`, `load()`, `has_index`, `chunks_path`, `bm25_path` y `manifest_path`. `save` recibe `chunks`, `bm25`, `files`, `max_chunk_size`, `chunker_version`, `tokenizer_config` y un `created_at` opcional para tests. `load()` devuelve `LoadedIndex(chunks, bm25, manifest)`. Las piezas auxiliares exportadas son `IndexManifest`, `ArtifactInfo`, `FileFingerprint`, `hash_file`, `fingerprint_file` y `compute_fingerprint`.
+
+**Validaciones en carga:** JSON válido, campos obligatorios, versión soportada, `n_files == len(files)`, presencia de los dos artefactos, tamaño y SHA-256 de cada artefacto, fingerprint recalculable, gzip válido, payload BM25 válido, `len(chunks) == manifest.n_chunks`, `bm25.n_chunks == manifest.n_chunks` y `k1`/`b` iguales. Cualquier fallo lanza `ValueError` o `FileNotFoundError` con una instrucción para reconstruir el índice, nunca un traceback.
+
+**Fingerprint:** SHA-256 sobre JSON canónico con los hashes por archivo ordenados más `format_version`, `chunker_version`, `max_chunk_size`, `k1`, `b` y la configuración del tokenizer (`TOKENIZER_VERSION`, digest de stopwords, stemming y longitud mínima). `created_at` queda fuera a propósito: el mismo corpus y la misma configuración producen el mismo fingerprint, así que sirve como clave de caché, base del incremental indexing y valor de `/health`.
+
+**Por qué gzip JSON y no JSON plano o pickle:** medido sobre 26.944 chunks y un payload BM25 de 20,27 MB:
+
+| Formato | Tamaño | Comprimir | Descomprimir | Carga total (descompresión + `from_dict`) |
+|---|---:|---:|---:|---:|
+| JSON plano | 20,27 MB | 0,38 s | — | ~2,20 s |
+| `bm25.json.gz` nivel 6 | 5,50 MB | 0,60 s | 0,05 s | ~1,96 s |
+| `bm25.json.gz` nivel 9 | 5,45 MB | 2,97 s | 0,05 s | ~1,96 s |
+| Pickle protocolo 5 | 17,19 MB | 0,32 s | — | ~1,97 s |
+
+Gzip nivel 6 reduce el tamaño un 73 % frente a JSON plano, no penaliza la carga y solo cuesta 0,6 s al guardar. El nivel 9 ahorra 0,05 MB a cambio de 2,37 s extra, y pickle no compensa: ocupa 17,19 MB y no es portable ni auditable. La escritura usa `atomic_write_bytes` y `mtime=0`, así que dos builds idénticos producen bytes idénticos.
+
+**Tests:** 35 casos en `tests/test_store.py`: layout, round-trip de chunks/BM25/manifest, hashes y tamaños por archivo, estadísticas, determinismo, fingerprint estable y sensible a contenido/config, índice vacío, índice ausente, manifest corrupto o con campos incoherentes, versión no soportada, fingerprint distinto, `n_chunks`/`n_files` incorrectos, artefacto truncado o con checksum roto, gzip inválido, payload BM25 inválido, parámetros BM25 distintos, fallo antes del swap, fallo durante el swap con restauración del backup y recuperación de backup. Se añadieron 2 tests de `atomic_write_bytes` en `tests/test_io.py` y 3 de `Tokenizer.config()` en `tests/test_tokenizer.py`.
 
 ### Por qué este orden
 
@@ -127,7 +220,7 @@ No se salta un paso hasta que su test esté en verde.
 ## 4. Criterios de aceptación de la Fase 1
 
 - [ ] `make index` termina en **menos de 5 minutos** (objetivo interno: menos de 90 s sin embeddings).
-- [ ] `data/processed/` contiene `chunks.jsonl`, los datos de BM25 y `manifest.json`.
+- [ ] `data/processed/` contiene `chunks.jsonl`, `bm25.json.gz` y `manifest.json`.
 - [ ] Todo trozo cumple `0 <= first < last <= len(text)` y `last - first <= max_chunk_size <= 2000`.
 - [ ] Los tres chunkers existen y el de Python y el de Markdown producen cortes distintos.
 - [ ] `file_path` conserva el prefijo `data/raw/vllm-0.10.1/` sin normalizar.

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.indexing.walker import (
+    DEFAULT_IGNORED_DIRS,
     DEFAULT_TEXT_EXTENSIONS,
     CorpusFile,
     CorpusWalker,
@@ -257,6 +258,32 @@ def test_corpus_file_rejects_invalid_fields(tmp_path: Path) -> None:
         )
 
 
+def _expected_indexable(corpus: Path) -> list[str]:
+    """Reproduce the walker's allowlist independently of its implementation.
+
+    The working copy may contain extra files that ``.gitignore`` keeps out of
+    the repository (build artifacts, generated docs, editor caches). Comparing
+    against a hard-coded count would turn those harmless files into failures,
+    so the expectation is derived from the tree itself while the committed
+    minimums below still detect a truncated corpus.
+    """
+    expected: list[str] = []
+    for path in corpus.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.suffix.lower() not in DEFAULT_TEXT_EXTENSIONS:
+            continue
+        if any(
+            part in DEFAULT_IGNORED_DIRS
+            for part in path.relative_to(corpus).parts[:-1]
+        ):
+            continue
+        expected.append(
+            f"{PREFIX}/{path.relative_to(corpus).as_posix()}"
+        )
+    return sorted(expected)
+
+
 @pytest.mark.integration
 def test_real_corpus_count_and_prefix() -> None:
     """The real corpus keeps its prefix and filters non-text files."""
@@ -267,17 +294,21 @@ def test_real_corpus_count_and_prefix() -> None:
     regular_files = sum(
         1 for path in corpus.rglob("*") if path.is_file()
     )
+    expected = _expected_indexable(corpus)
     files = list(
         CorpusWalker(corpus, logical_prefix=PREFIX).walk()
     )
 
-    assert regular_files == 2585
-    assert len(files) == 2489
+    # The committed corpus has 2585 files and 2489 indexable ones; a working
+    # copy may legitimately contain extra ignored files, never fewer.
+    assert regular_files >= 2585
+    assert len(expected) >= 2489
+    assert [item.logical_path for item in files] == expected
     assert all(
         item.logical_path.startswith(f"{PREFIX}/")
         for item in files
     )
     assert all(
-        item.suffix in DEFAULT_TEXT_EXTENSIONS
+        item.suffix.lower() in DEFAULT_TEXT_EXTENSIONS
         for item in files
     )

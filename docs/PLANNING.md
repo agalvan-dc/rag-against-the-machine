@@ -373,17 +373,23 @@ Debe guardar los parámetros `k1` y `b` para que el índice se pueda cargar y us
 
 #### Paso 7 — Crear la clase `IndexStore`
 
-**Archivo:** `src/indexing/store.py`.
+**Archivo:** `src/indexing/store.py`. **Estado:** terminado y en verde.
 
 Se encarga de guardar y cargar el índice:
 
-- `chunks.jsonl`: un trozo por línea, con su ruta y su rango;
-- los datos del buscador BM25;
-- `manifest.json`: versión, parámetros usados, número de trozos, huellas de los archivos y estadísticas.
+- `chunks.jsonl`: un trozo por línea, con su ruta y su rango exactos;
+- `bm25.json.gz`: los datos del buscador BM25, en JSON comprimido con gzip;
+- `manifest.json`: versión del formato, parámetros usados, número de trozos, huellas SHA-256 por archivo, checksums de los artefactos, fingerprint global y estadísticas.
 
-Debe escribir primero en un sitio temporal y luego moverlo a su sitio final, para que un corte de luz no deje un índice a medias. Al cargar, debe comprobar que el índice existe, que la versión coincide y que el número de trozos es coherente; si no, debe explicar qué pasa sin enseñar un error técnico gigante.
+Debe escribir primero en un directorio temporal y luego intercambiarlo con su sitio final, guardando el índice anterior como respaldo por si el intercambio falla. El manifest se escribe el último: es la marca de que la generación está completa. Al cargar, comprueba que el índice existe, que la versión coincide, que los tamaños y checksums de los artefactos son correctos, que el número de trozos es coherente y que el fingerprint se puede recalcular desde el manifest; si algo no cuadra, explica qué pasa sin enseñar un error técnico gigante.
 
 **Por qué:** sin un guardado fiable no se puede separar “indexar” de “buscar”, y el evaluador espera que el índice se cree una vez y se reutilice.
+
+**Decisión de formato (D015):** se midieron JSON plano, JSON gzip y pickle sobre el corpus local (26.944 chunks, índice BM25 de 20,27 MB en JSON plano). Gzip nivel 6 ocupa 5,50 MB, tarda 0,60 s en comprimir y se descomprime en ~0,05 s; nivel 9 solo ahorra 0,05 MB pero tarda 2,97 s. Pickle ocupa 17,19 MB y no aporta velocidad de carga frente a gzip. Se elige `bm25.json.gz` con nivel 6 por equilibrio tamaño/velocidad, portabilidad y seguridad.
+
+**Decisión de fingerprint (D016):** SHA-256 sobre un JSON canónico con los hashes de contenido por archivo ordenados más `format_version`, `chunker_version`, `max_chunk_size`, `k1`, `b` y la configuración del tokenizer (versión, digest de stopwords y opciones de stemming). No incluye `created_at`: reindexar el mismo corpus con la misma configuración produce el mismo fingerprint, lo que lo hace válido como clave de caché, base del indexado incremental y dato de `/health`.
+
+**Cómo saber que está bien:** `tests/test_store.py` cubre round-trip exacto de chunks, postings y manifest; layout; hashes y tamaños por archivo; fingerprint estable/cambiante; índice vacío; fallo antes y durante el swap; recuperación de backup; manifest corrupto o truncado; versión no soportada; fingerprint, `n_chunks`, `n_files`, checksum, gzip y parámetros BM25 incoherentes.
 
 #### Paso 8 — Crear la clase `Indexer`
 
@@ -411,6 +417,8 @@ Añadir tres métodos a `RagCLI`:
 
 Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar: comprobar que un trozo empieza y termina donde debe, ver los términos más frecuentes y confirmar que las rutas son las correctas. Nunca modifica el índice.
 
+**Estado:** implementada la vista previa (`inspect_chunks`), que construye chunks y BM25 en memoria y muestra spans, estadísticas y ranking de una query antes de existir `IndexStore`. Quedan pendientes `stats` y `show_chunk` sobre el índice persistido.
+
 #### Orden recomendado y comprobaciones
 
 | Orden | Qué implementar | Archivo | Comprobación |
@@ -426,7 +434,7 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
 | 9 | Guardado y carga | `src/indexing/store.py` | `tests/test_store.py` |
 | 10 | Director del proceso | `src/indexing/indexer.py` | `tests/test_indexer.py` |
 | 11 | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | `make index` y `make stats` |
-| 12 | Inspección | `src/indexing/inspection.py` | `tests/test_inspect.py` |
+| 12 | Inspección y vista previa | `src/indexing/inspection.py` | `tests/test_inspect.py` |
 
 **Regla de oro:** no se pasa al paso siguiente sin que el anterior tenga su test en verde. Si un test falla por los offsets, no se arregla “más tarde” en el retrieval: se arregla ahí mismo.
 
@@ -481,20 +489,22 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
 
 ### 1.5 Python chunker: nodos principales
 
-- [ ] **Objetivo:** chunking por funciones, clases, imports y constantes.
+- [x] **Objetivo:** chunking por funciones, clases, imports y constantes.
 - **Pasos:**
   - `ast.parse(text)`.
   - Recorrer `tree.body`.
   - Calcular spans con decoradores.
   - Emitir chunks ≤ `max_chunk_size`.
   - Agrupar nodos pequeños consecutivos.
-- **Aceptación:** un archivo de fixture produce chunks que empiezan en `def`/`class` y no superan 2000.
+  - Adjuntar al siguiente bloque el contexto no blanco: cabecera del módulo, comentarios entre definiciones y comentario inline de la línea del nodo.
+- **Aceptación:** un archivo de fixture produce chunks que empiezan en `def`/`class` o en el comentario que los documenta, y no superan 2000 caracteres.
+- **Estado:** implementado. Los huecos de cobertura del corpus bajaron de 1.642 archivos a 20 (BOM/whitespace inicial y un newline final).
 - **Test:** `tests/test_python_chunker.py`.
 - **Estimación:** 2 h.
 
 ### 1.6 Python chunker: oversize y fallback
 
-- [ ] **Objetivo:** no perder archivos grandes o inválidos.
+- [x] **Objetivo:** no perder archivos grandes o inválidos.
 - **Pasos:**
   - Clase enorme → métodos por separado + cabecera.
   - Función enorme → statements agrupados.
@@ -502,6 +512,7 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
   - `SyntaxError` → ventana de líneas con overlap 120.
   - Validar todos los spans.
 - **Aceptación:** ningún chunk > 2000; archivo inválido produce chunks; no crash.
+- **Estado:** implementado dentro de `src/chunking/python_chunker.py`.
 - **Test:** fixtures `broken.py`, `long_line.py`; property test.
 - **Estimación:** 1.5 h.
 
@@ -531,13 +542,15 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
 
 ### 1.9 Text/config chunker
 
-- [ ] **Objetivo:** cubrir `.txt`, `.rst`, `.yaml`, `.toml`, `.json`, `.sh`, `.cu`, `.h`, etc.
+- [x] **Objetivo:** cubrir `.txt`, `.rst`, `.yaml`, `.toml`, `.json`, `.sh`, `.cu`, `.h`, etc.
 - **Pasos:**
   - Archivo ≤ max → un chunk.
-  - Si no, ventana por líneas con overlap.
+  - Si no, empaquetar párrafos completos (runs de líneas no vacías) hasta `max_chunk_size`.
+  - Párrafo > max → ventana por líneas con overlap 120.
   - JSON minificado → ventana de caracteres.
   - Extensiones no soportadas → skip con log.
-- **Aceptación:** archivos de fixture se indexan; binarios se ignoran.
+- **Aceptación:** archivos de fixture se indexan; binarios se ignoran; los párrafos no se parten si caben.
+- **Estado:** implementado. El empaquetado por párrafos sustituyó las ventanas ciegas; los separadores en blanco no se indexan.
 - **Test:** `tests/test_text_chunker.py`.
 - **Estimación:** 45 min.
 
@@ -590,7 +603,7 @@ class Tokenizer:
 
 ### 1.11 Construcción del índice BM25
 
-- [ ] **Objetivo:** postings, df, doc_len, avgdl.
+- [x] **Objetivo:** postings, df, doc_lengths, avgdl.
 - **Pasos:**
   - `Counter` por chunk.
   - `postings[term].append((idx, tf))`.
@@ -599,19 +612,21 @@ class Tokenizer:
   - Precalcular IDF.
   - Guardar `k1`, `b`, `fingerprint`.
 - **Aceptación:** índice construido sobre fixtures; scores BM25 correctos vs cálculo manual.
-- **Test:** `tests/test_bm25_build.py`.
+- **Implementado:** `BM25Index` en `src/indexing/lexical.py`, exportado desde `src.indexing`; `k1`/`b` viven en la instancia y se serializan con `to_dict`/`from_dict` para que el manifest los persista en el paso 1.12.
+- **Test:** `tests/test_bm25.py` (60 casos).
 - **Estimación:** 1.5 h.
 
 ### 1.12 Persistencia y manifest
 
-- [ ] **Objetivo:** guardar/cargar el índice de forma atómica y validada.
+- [x] **Objetivo:** guardar/cargar el índice de forma atómica y validada.
 - **Pasos:**
-  - `chunks.jsonl`, `postings.pkl`, `manifest.json`.
-  - Escritura atómica (tmp + os.replace).
-  - Manifest con versión, config, stats, hashes.
-  - Carga con validación de `n_chunks` y fingerprint.
+  - `chunks.jsonl`, `bm25.json.gz`, `manifest.json`.
+  - Escritura atómica (staging + swap con backup).
+  - Manifest con versión, config, stats, hashes por archivo y checksums.
+  - Carga con validación de versión, tamaños, checksums, `n_chunks`, fingerprint y parámetros BM25.
 - **Aceptación:** guardar/cargar reproduce el mismo índice; un manifest corrupto da error claro.
-- **Test:** `tests/test_store.py`.
+- **Test:** `tests/test_store.py` (35 casos).
+- **Implementado:** `IndexStore`, `IndexManifest`, `ArtifactInfo`, `FileFingerprint`, `LoadedIndex`, `hash_file`, `fingerprint_file` y `compute_fingerprint` en `src/indexing/store.py`, exportados desde `src.indexing`. `atomic_write_bytes` añadido a `src/utils/io.py` para escribir el gzip de forma atómica. `Tokenizer.config()` y `TOKENIZER_VERSION` añadidos para que el fingerprint cubra los cambios de tokenización.
 - **Estimación:** 2 h.
 
 ### 1.13 CLI `index`

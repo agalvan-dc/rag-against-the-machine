@@ -16,9 +16,6 @@ SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-# --------------------------------------------------------------------------- #
-#  Container configuration                                                    #
-# --------------------------------------------------------------------------- #
 DOCKER         ?= docker
 IMAGE          ?= rag-against-the-machine:latest
 CONTAINER      ?= rag-against-the-machine
@@ -79,9 +76,6 @@ MYPY_FLAGS = --warn-return-any \
 	--disallow-untyped-defs \
 	--check-untyped-defs
 
-# --------------------------------------------------------------------------- #
-#  Help                                                                        #
-# --------------------------------------------------------------------------- #
 .PHONY: help
 help: ## Show this help
 	@echo "RAG against the machine (container-only)"
@@ -217,6 +211,10 @@ stats: image ## Inspect the index: files, chunks, avgdl, BM25 parameters
 .PHONY: show-chunk
 show-chunk: image ## Show a chunk: make show-chunk CHUNK_ARGS="--chunk_id ID"
 	$(DOCKER_RUN) $(APP) show_chunk $(CHUNK_ARGS)
+
+.PHONY: inspect-chunks
+inspect-chunks: image ## Preview chunking/BM25: make inspect-chunks CHUNK_ARGS="--path FILE --query Q"
+	$(DOCKER_RUN) $(APP) inspect_chunks $(CHUNK_ARGS)
 
 .PHONY: search
 search: image ## Single query: make search Q="..." K=5

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.utils.io import (
+    atomic_write_bytes,
     atomic_write_text,
     ensure_dir,
     read_json,
@@ -77,6 +78,33 @@ def test_atomic_write_text_keeps_previous_file_on_failure(
 
     assert target.read_text(encoding="utf-8") == "old"
     assert [path.name for path in tmp_path.iterdir()] == ["data.txt"]
+
+
+def test_atomic_write_bytes_creates_parents(tmp_path: Path) -> None:
+    """Binary content is written exactly, including NUL bytes."""
+    target = tmp_path / "nested" / "artifact.bin"
+    payload = b"\x1f\x8b\x00binary\xff"
+    assert atomic_write_bytes(target, payload) == target
+    assert target.read_bytes() == payload
+
+
+def test_atomic_write_bytes_keeps_previous_file_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed binary replacement leaves the old file and no temporaries."""
+    target = tmp_path / "artifact.bin"
+    target.write_bytes(b"old")
+
+    def fail_replace(source: Path, destination: Path) -> None:
+        raise OSError("simulated binary failure")
+
+    monkeypatch.setattr("src.utils.io.os.replace", fail_replace)
+    with pytest.raises(OSError, match="simulated binary failure"):
+        atomic_write_bytes(target, b"new")
+
+    assert target.read_bytes() == b"old"
+    assert [path.name for path in tmp_path.iterdir()] == ["artifact.bin"]
 
 
 def test_json_round_trip(tmp_path: Path) -> None:

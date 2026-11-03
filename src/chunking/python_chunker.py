@@ -14,6 +14,7 @@ against ``max_chunk_size``. Used by ``src.indexing.indexer`` for ``.py`` files.
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from src.chunking.base import (
@@ -73,8 +74,33 @@ class PythonChunker(BaseChunker):
 
         starts = line_starts(text)
         segments: list[_Segment] = []
+        previous_end = 0
         for node in tree.body:
-            segments.extend(self._segments_for_node(text, starts, node))
+            node_first, node_last = self._node_span(text, starts, node)
+            context_first = self._first_non_whitespace(
+                text,
+                previous_end,
+                node_first,
+            )
+            segments.extend(
+                self._segments_for_node(
+                    text,
+                    starts,
+                    node,
+                    context_first=context_first,
+                )
+            )
+            previous_end = node_last
+
+        trailing_start = self._first_non_whitespace(
+            text,
+            previous_end,
+            len(text),
+        )
+        if trailing_start < len(text):
+            segments.append(
+                _Segment(trailing_start, len(text), None, True)
+            )
 
         if not segments:
             segments = self._window_segments(
@@ -98,9 +124,17 @@ class PythonChunker(BaseChunker):
         *,
         fallback_symbol: str | None = None,
         mergeable: bool = True,
+        context_first: int | None = None,
     ) -> list[_Segment]:
-        """Return the candidate spans for one AST node."""
+        """Return the candidate spans for one AST node.
+
+        ``context_first`` may point before the node itself to include the
+        comments or module header that introduce it. Whitespace-only gaps are
+        never added because :meth:`_first_non_whitespace` skips them.
+        """
         first, last = self._node_span(text, starts, node)
+        if context_first is not None:
+            first = min(first, context_first)
         if last <= first:
             return []
 
@@ -158,16 +192,13 @@ class PythonChunker(BaseChunker):
             min(body_first, last),
             symbol=node.name,
         )
-        members: list[_Segment] = []
-        for child in node.body:
-            members.extend(
-                self._segments_for_node(
-                    text,
-                    starts,
-                    child,
-                    fallback_symbol=node.name,
-                )
-            )
+        members = self._child_segments(
+            text,
+            starts,
+            node.body,
+            fallback_symbol=node.name,
+            start=body_first,
+        )
         members = self._merge_segments(members)
         return header + self._lock_segments(members)
 
@@ -195,18 +226,46 @@ class PythonChunker(BaseChunker):
             min(body_first, last),
             symbol=node.name,
         )
-        statements: list[_Segment] = []
-        for child in node.body:
-            statements.extend(
+        statements = self._child_segments(
+            text,
+            starts,
+            node.body,
+            fallback_symbol=node.name,
+            start=body_first,
+        )
+        statements = self._merge_segments(statements)
+        return header + self._lock_segments(statements)
+
+    def _child_segments(
+        self,
+        text: str,
+        starts: list[int],
+        children: Iterable[ast.stmt],
+        *,
+        fallback_symbol: str | None,
+        start: int,
+    ) -> list[_Segment]:
+        """Build child segments, attaching leading comments to each child."""
+        segments: list[_Segment] = []
+        previous_end = start
+        for child in children:
+            child_first, child_last = self._node_span(text, starts, child)
+            context_first = self._first_non_whitespace(
+                text,
+                previous_end,
+                child_first,
+            )
+            segments.extend(
                 self._segments_for_node(
                     text,
                     starts,
                     child,
-                    fallback_symbol=node.name,
+                    fallback_symbol=fallback_symbol,
+                    context_first=context_first,
                 )
             )
-        statements = self._merge_segments(statements)
-        return header + self._lock_segments(statements)
+            previous_end = child_last
+        return segments
 
     def _range_segments(
         self,
@@ -250,12 +309,38 @@ class PythonChunker(BaseChunker):
         ]
 
     @staticmethod
+    def _first_non_whitespace(
+        text: str,
+        start: int,
+        stop: int,
+    ) -> int:
+        """Return the first non-whitespace offset in ``[start, stop)``.
+
+        When the range is empty or entirely whitespace, ``stop`` is returned
+        so callers can leave the node start untouched.
+        """
+        start = max(0, start)
+        stop = min(len(text), stop)
+        if start >= stop:
+            return stop
+        index = start
+        while index < stop and text[index].isspace():
+            index += 1
+        return index if index < stop else stop
+
+    @staticmethod
     def _node_span(
         text: str,
         starts: list[int],
         node: ast.AST,
     ) -> tuple[int, int]:
-        """Return the half-open character span of an AST node."""
+        """Return the half-open character span of an AST node.
+
+        The span includes decorators, the newline that ends the node and a
+        trailing inline comment. A comment is only kept when the rest of the
+        line contains no more code, so semicolon-separated statements never
+        overlap.
+        """
         start_line = getattr(node, "lineno", 1)
         for decorator in getattr(node, "decorator_list", ()):
             start_line = min(start_line, decorator.lineno)
@@ -264,8 +349,13 @@ class PythonChunker(BaseChunker):
         end_line = getattr(node, "end_lineno", start_line)
         end_column = getattr(node, "end_col_offset", 0)
         last = pos_to_char(text, starts, end_line, end_column)
-        if last < len(text) and text[last] == "\n":
-            last += 1
+
+        line_end = text.find("\n", last)
+        if line_end == -1:
+            line_end = len(text)
+        remainder = text[last:line_end]
+        if not remainder.strip() or remainder.lstrip().startswith("#"):
+            last = line_end + 1 if line_end < len(text) else line_end
         return first, last
 
     @staticmethod

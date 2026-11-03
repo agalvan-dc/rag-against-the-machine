@@ -13,7 +13,7 @@
     "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
     "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
     "current_phase": "phase_1_indexing",
-    "current_focus": "Fase 0 completada y pasos 1-5 de la Fase 1 terminados: utilidades de texto/I-O, modelo Chunk, CorpusWalker, los tres chunkers y el Tokenizer code-aware (26 tests en verde). Los __init__.py de utils, chunking e indexing reexportan las piezas terminadas. Siguiente: BM25Index en src/indexing/lexical.py.",
+    "current_focus": "Fase 0 completada y pasos 1-7 de la Fase 1 terminados con 254/254 tests en verde: utilidades de texto/I-O, modelo Chunk, CorpusWalker, los tres chunkers optimizados, el Tokenizer code-aware (29 tests), BM25Index (60 casos), una vista previa de chunking/BM25 en memoria (inspect_chunks, 16 tests + 2 de CLI) e IndexStore (35 tests) con chunks.jsonl, bm25.json.gz, manifest, fingerprint, checksums y swap atómico por generación. Los __init__.py de utils, chunking e indexing reexportan las piezas terminadas. Siguiente: Indexer en src/indexing/indexer.py y comandos index/stats/show_chunk de la CLI.",
     "implementation_started": true,
     "scaffolding_done": true,
     "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
@@ -94,7 +94,7 @@
     }
   },
   "status": {
-    "overall_percent": 32,
+    "overall_percent": 38,
     "mandatory": {
       "setup_and_layout": "done",
       "scaffolding": "done",
@@ -106,7 +106,8 @@
       "python_chunking": "done",
       "markdown_chunking": "done",
       "text_chunking": "done",
-      "lexical_index_bm25": "pending",
+      "lexical_index_bm25": "done",
+      "index_persistence": "done",
       "retrieval_single": "pending",
       "retrieval_batch": "pending",
       "answer_generation": "pending",
@@ -128,11 +129,17 @@
     "verification": {
       "lint": "pass with flake8 + mypy mandatory flags in the project .venv (Docker image not rebuilt in this session)",
       "mypy": "pass in the project .venv; python_version subido a 3.12 para los stubs de numpy",
-      "pytest": "129 passed, 1 failed. The only failure is tests/test_walker.py::test_real_corpus_count_and_prefix: the working copy has 2874 corpus files (289 extra files ignored by .gitignore), while the test pins the committed count of 2585. Not caused by the tokenizer; a fresh clone should match 2585/2489.",
-      "phase1_tests": "120 phase-1 tests: 119 pass, 1 environment-only walker count failure. 94 previous tests still green; 26 tokenizer tests now green.",
-      "tokenizer_tests": "26 passed in tests/test_tokenizer.py (NFKC, identifiers, camel/snake/kebab, versions, paths, stopwords, Unicode, query dedup, chunk metadata).",
+      "pytest": "254 passed, 0 failed. The real-corpus test now derives the expected indexable set from the working tree and asserts the committed minimums (2585 files / 2489 indexable), so extra git-ignored files no longer cause a false negative.",
+      "phase1_tests": "254 phase-1 tests, all passing. Adds 35 store tests, 2 atomic-write-bytes tests and 3 Tokenizer.config tests.",
+      "store_tests": "35 passed in tests/test_store.py (layout, chunk/BM25/manifest round-trip, per-file hashes and sizes, stats, determinism, fingerprint stability and sensitivity, empty index, missing index, corrupt/incoherent manifest, unsupported version, fingerprint/n_chunks/n_files mismatch, truncated/checksummed artifact, invalid gzip, invalid BM25 payload, BM25 parameter mismatch, failure before and during swap, backup recovery).",
+      "store_format_benchmark": "26.944 chunks, BM25 payload: JSON plain 20.27 MB / 2.20 s total load; gzip JSON level 6 5.50 MB / 0.60 s compress / 1.96 s total load; gzip level 9 5.45 MB / 2.97 s compress; pickle 17.19 MB / 1.97 s total load. Decision: bm25.json.gz level 6.",
+      "fingerprint": "SHA-256 over canonical JSON with sorted per-file content hashes + format_version, chunker_version, max_chunk_size, k1, b and tokenizer config. created_at is excluded, so an unchanged corpus keeps the same fingerprint across rebuilds.",
+      "inspect_tests": "16 passed in tests/test_inspect.py (chunker selection, file/directory collection, max_files, exact spans, statistics, chunk table, query ranking, empty/unknown queries, missing path, truncation) + 2 passed in tests/test_cli.py.",
+      "chunking_metrics": "Local corpus (2777 indexable files, 26944 chunks): 2.4 s (was 10.0 s); coverage gaps 20 files (was 1642); chunks starting mid-line 2563 (was 2923); chunks ending mid-line 60 (was 246); avg/median length 931.4/954; p95 1968; max 2000.",
+      "bm25_tests": "60 passed in tests/test_bm25.py (postings, df, doc_lengths, avgdl, IDF, hand-computed scores, ranking, ties, k<=0, absent terms, empty index, rebuild, determinism, parameter validation, JSON round-trip).",
+      "tokenizer_tests": "29 passed in tests/test_tokenizer.py (NFKC, identifiers, camel/snake/kebab, versions, paths, stopwords, Unicode, query dedup, chunk metadata, config stability and sensitivity).",
       "docs_layout": "README.md en la raíz con enlaces a docs/; docs/PROJECT_STATE.json valida como JSON; docs/NEXT_STEPS.md añadido",
-      "make_help": "pass; 34 targets listed",
+      "make_help": "pass; 40 targets listed",
       "readme_first_line": "pass; primera línea itálica exacta y README en inglés con todas las secciones del subject",
       "dockerfile_check": "pass; docker buildx build --check sin warnings",
       "docker_build": "pass; imagen rag-against-the-machine:latest (3.11 GB) con torch 2.14.1+cpu",
@@ -160,18 +167,27 @@
       "data/raw/vllm-0.10.1/ (2585 files)",
       "data/datasets/ (4 public JSON files)",
       "src/models.py + tests/test_models.py",
-      "src/utils/io.py + src/utils/text.py implemented (atomic writes, JSON/JSONL, offsets, clamp, windows, NFKC)",
+      "src/utils/io.py and src/utils/text.py implemented (atomic text/binary writes, JSON/JSONL, offsets, clamp, windows, NFKC)",
       "src/chunking/base.py Chunk + BaseChunker + line_windows implemented (validation, stable id, from_span, search_text, windows)",
       "src/indexing/walker.py CorpusFile + CorpusWalker implemented (deterministic order, extension allowlist, ignored dirs, logical prefix)",
       "src/indexing/tokenizer.py Tokenizer implemented (NFKC, code-aware identifier split, stopwords, versions, paths, query dedup, chunk metadata, optional light stemming)",
-      "src/utils/__init__.py, src/chunking/__init__.py and src/indexing/__init__.py re-export the implemented utilities, chunks, chunkers, walker and tokenizer",
+      "src/indexing/lexical.py BM25Index implemented (postings, df, doc_lengths, avgdl, precomputed IDF, score, deterministic search, JSON serialisation, k1/b validation)",
+      "src/indexing/store.py IndexStore implemented (chunks.jsonl, bm25.json.gz level 6, manifest with per-file hashes, artifact checksums, stable fingerprint, atomic generation swap and backup recovery)",
+      "src/indexing/tokenizer.py TOKENIZER_VERSION + config() added so tokenizer changes invalidate the index fingerprint",
+      "tests/test_store.py (35 tests, green)",
+      "src/utils/__init__.py, src/chunking/__init__.py and src/indexing/__init__.py re-export the implemented utilities, chunks, chunkers, walker, tokenizer and BM25Index",
       "src/chunking/python_chunker.py, markdown_chunker.py, text_chunker.py implemented",
-      "tests/test_offsets.py, tests/test_io.py, tests/test_chunk.py, tests/test_walker.py, tests/test_python_chunker.py, tests/test_markdown_chunker.py, tests/test_text_chunker.py (94 tests)",
+      "Python chunker enriched with header/between-definition/inline/trailing comments; text chunker packs complete paragraphs before falling back to line windows",
+      "src/indexing/inspection.py implemented: in-memory chunking + BM25 preview, summaries, chunk table and query ranking",
+      "src/cli.py inspect_chunks command implemented (no persistence required)",
+      "tests/test_offsets.py, tests/test_io.py, tests/test_chunk.py, tests/test_walker.py, tests/test_python_chunker.py, tests/test_markdown_chunker.py, tests/test_text_chunker.py (96 tests including atomic_write_bytes)",
       "tests/test_tokenizer.py (26 tests, green)",
+      "tests/test_bm25.py (60 cases, green)",
+      "tests/test_inspect.py (16 tests, green) + tests/test_cli.py (2 tests, green)",
       "src/ full module skeleton (config, chunking, indexing, retrieval, generation, utils, pipeline, evaluation, api)",
       "tests/ full test skeleton including bonus modules",
       "tests/fixtures/README.md + data/README.md",
-      "Makefile targets stats, show-chunk, test-index, test-bonus",
+      "Makefile targets stats, show-chunk, inspect-chunks, test-index, test-bonus",
       ".gitignore",
       ".dockerignore",
       ".flake8",
@@ -182,8 +198,8 @@
     ],
     "artifacts_pending": [
       "README.md: completar Performance analysis y Challenges faced con datos reales",
-      "Implementación real de src/indexing/lexical.py, store.py, indexer.py, src/retrieval/, src/generation/, src/pipeline.py",
-      "tests/ (casos reales, ahora solo docstrings)",
+      "Implementación real de src/indexing/indexer.py, src/retrieval/, src/generation/, src/pipeline.py",
+      "src/indexing/inspection.py: stats y show_chunk sobre el índice persistido (la vista previa en memoria ya funciona)",
       "data/processed/ (índice BM25)",
       "data/output/ (resultados)",
       "verificar index <5 min y search 200 <90 s"
@@ -283,7 +299,7 @@
     },
     "storage": {
       "chunks": "data/processed/chunks.jsonl",
-      "postings": "data/processed/postings.pkl (o json comprimido)",
+      "postings": "data/processed/bm25.json.gz (JSON gzip nivel 6; SHA-256 y tamaño en manifest.json)",
       "manifest": "data/processed/manifest.json (versión, fingerprint, file hashes, stats)",
       "embeddings": "data/processed/embeddings.npy + embeddings_ids.json (bonus)",
       "query_cache": "data/processed/query_cache.sqlite (bonus, generado)",
@@ -368,6 +384,30 @@
       "decision": "El Tokenizer expone tokenize, tokenize_query, tokenize_chunk y split_identifier; conserva el token completo y sus partes, elimina solo stopwords naturales y deduplica únicamente en query.",
       "rationale": "Mantiene la misma tokenización en indexación y búsqueda, preserva identificadores de código y permite que BM25 calcule tf con duplicados en index.",
       "status": "accepted"
+    },
+    {
+      "id": "D013",
+      "decision": "BM25Index usa un índice invertido propio con postings (chunk_index, tf), doc_lengths en tokens, df, avgdl e IDF precalculado; build recibe documentos ya tokenizados y from_chunks aplica tokenize_chunk. search ordena por score descendente y desempata por índice ascendente; to_dict/from_dict son JSON-safe y from_dict recalcula los campos derivados.",
+      "rationale": "Separa tokenización de puntuación, mantiene el mismo contrato entre indexación y consulta, permite persistir k1/b y estadísticas sin depender de una librería externa, y hace deterministas los rankings y los round-trips.",
+      "status": "accepted"
+    },
+    {
+      "id": "D014",
+      "decision": "Chunking semántico sin solapes: Python adjunta a cada nodo el contexto no blanco que lo precede (cabecera, comentarios entre definiciones y cola) más decoradores y comentario inline; el texto empaqueta párrafos completos (runs de líneas no vacías) y solo usa line_windows con overlap 120 cuando un párrafo supera max_chunk_size. La inspección previa vive en src/indexing/inspection.py y se expone como inspect_chunks, construyendo chunks y BM25 en memoria sin IndexStore ni retrieval.",
+      "rationale": "Los comentarios y párrafos completos aportan precisión semántica y reducen cortes a mitad de línea; los separadores en blanco no aportan términos. La vista previa permite validar spans y ranking antes de persistir el índice, sin acoplar la inspección a la fase de retrieval.",
+      "status": "accepted"
+    },
+    {
+      "id": "D015",
+      "decision": "Persistir BM25 como JSON gzip nivel 6 en data/processed/bm25.json.gz, con chunks.jsonl para los spans y manifest.json escrito al final como commit marker. Medido sobre 26.944 chunks: JSON plano 20,27 MB y ~2,20 s de carga total; gzip nivel 6 5,50 MB, 0,60 s de compresión y ~1,96 s de carga; gzip nivel 9 5,45 MB pero 2,97 s de compresión; pickle 17,19 MB y ~1,97 s de carga. Se descarta pickle por tamaño, portabilidad y auditabilidad.",
+      "rationale": "Gzip nivel 6 reduce el tamaño un 73 % sin penalizar la carga y cuesta menos de un segundo al guardar; el nivel 9 no compensa y pickle no es un formato seguro ni inspeccionable. La compresión usa mtime=0 para que builds idénticos produzcan bytes idénticos.",
+      "status": "accepted"
+    },
+    {
+      "id": "D016",
+      "decision": "El fingerprint del índice es un SHA-256 sobre JSON canónico con los hashes SHA-256 de contenido por archivo ordenados más format_version, chunker_version, max_chunk_size, k1, b y la configuración del tokenizer (TOKENIZER_VERSION, digest de stopwords, stemming y min_stem_length). created_at queda excluido. El manifest guarda además tamaño y checksum SHA-256 de chunks.jsonl y bm25.json.gz, y la escritura es una generación completa en staging con swap atómico y backup recuperable.",
+      "rationale": "El fingerprint debe cambiar cuando cambia cualquier entrada que altere chunks o scores, pero no cuando solo cambia la hora del build; así sirve como clave de caché, baseline del incremental indexing y dato de /health. Los checksums detectan truncado o corrupción, y el swap por generación evita índices a medias.",
+      "status": "accepted"
     }
   ],
   "invariants": [
@@ -392,7 +432,7 @@
     "Leer archivos con UTF-8 errors='replace' cambia offsets si hay bytes inválidos; usar la misma función en index y answer.",
     "Los datasets públicos tienen 1 source por pregunta; no asumir que el privado también (soportar multi-source en evaluate).",
     "No sobreajustar a los 199 archivos GT públicos: el privado probablemente cubre otros archivos.",
-    "El workspace actual tiene 2874 ficheros físicos en data/raw (289 extra bajo directorios models/, ignorados por .gitignore) frente a los 2585 comprometidos; por eso el test de recuento real puede fallar localmente. En un clon limpio el recuento vuelve a 2585/2489.",
+    "El workspace actual tiene 2874 ficheros físicos en data/raw (289 extra, ignorados por .gitignore) frente a los 2585 comprometidos. El test de recuento real deriva el conjunto indexable esperado de la copia de trabajo y exige los mínimos 2585/2489, así que los extras ya no lo hacen fallar.",
     "El bonus de embeddings puede exceder los 5 min de indexación si se activa por defecto; mantenerlo opt-in.",
     "uv.lock debe regenerarse tras cambiar pyproject; la imagen usa --frozen.",
     "En Docker el HOME válido es /home/appuser y los caches viven en /cache/huggingface y /cache/uv, montados desde el host."
@@ -411,22 +451,25 @@
       "id": "N005",
       "priority": "P0",
       "phase": "1.11-1.12",
-      "task": "Escribir primero los casos de tests/test_bm25.py y después implementar BM25Index en src/indexing/lexical.py; a continuación IndexStore en src/indexing/store.py.",
-      "acceptance": "Postings, df, avgdl e IDF correctos; guardado/carga atómica con manifest y fingerprint; tests verdes."
+      "status": "done",
+      "task": "BM25Index e IndexStore implementados y verdes.",
+      "acceptance": "BM25 con postings, df, doc_lengths, avgdl e IDF correctos; guardado/carga atómica con manifest, fingerprint, checksums y round-trip del índice; tests verdes.",
+      "result": "BM25Index completado con 60 casos. IndexStore completado con 35 casos: chunks.jsonl, bm25.json.gz nivel 6, manifest con hashes por archivo y checksums, fingerprint estable, swap atómico con backup y recuperación. Se añadieron atomic_write_bytes, Tokenizer.config() y TOKENIZER_VERSION. Suite completa: 254/254 en verde; el test de recuento real ahora tolera archivos extra ignorados."
     },
     {
       "id": "N006",
       "priority": "P0",
       "phase": "1.13-1.14",
+      "status": "in_progress",
       "task": "Implementar Indexer en src/indexing/indexer.py y el comando index de la CLI.",
-      "acceptance": "make index genera data/processed/ en menos de 5 minutos (objetivo <90 s) y muestra resumen con archivos, chunks y tiempo."
+      "acceptance": "make index genera data/processed/ con chunks.jsonl, bm25.json.gz y manifest.json en menos de 5 minutos (objetivo <90 s) y muestra resumen con archivos, chunks y tiempo."
     },
     {
       "id": "N007",
       "priority": "P0",
       "phase": "1.16",
-      "task": "Implementar stats y show_chunk en src/indexing/inspection.py.",
-      "acceptance": "make stats y make show-chunk muestran datos coherentes sin abrir binarios a mano."
+      "task": "Completar stats y show_chunk en src/indexing/inspection.py sobre el índice persistido; la vista previa en memoria (inspect_chunks) ya está terminada.",
+      "acceptance": "make stats y make show-chunk muestran datos coherentes sin abrir binarios a mano; inspect_chunks sigue funcionando sin IndexStore."
     },
     {
       "id": "N008",

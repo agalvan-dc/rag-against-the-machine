@@ -85,23 +85,68 @@ def atomic_write_text(path: str | Path, text: str) -> Path:
         IsADirectoryError: If the destination is a directory.
         OSError: For any other operating-system error.
     """
+    return _atomic_write(path, text, binary=False)
+
+
+def atomic_write_bytes(path: str | Path, data: bytes) -> Path:
+    """Write bytes atomically, replacing the target only when complete.
+
+    Uses the same temporary-file and :func:`os.replace` strategy as
+    :func:`atomic_write_text`, which is required for compressed index files:
+    a crash must never leave a truncated ``.gz`` that looks valid.
+
+    Args:
+        path: Destination file.
+        data: Exact bytes to write.
+
+    Returns:
+        The destination path as a :class:`pathlib.Path`.
+
+    Raises:
+        PermissionError: If the destination cannot be written.
+        IsADirectoryError: If the destination is a directory.
+        OSError: For any other operating-system error.
+    """
+    return _atomic_write(path, data, binary=True)
+
+
+def _atomic_write(
+    path: str | Path,
+    payload: str | bytes,
+    *,
+    binary: bool,
+) -> Path:
+    """Shared implementation for atomic text and binary writes."""
     target = Path(path)
     ensure_dir(target.parent)
     temporary: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temporary = Path(handle.name)
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
+        if binary:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                handle.write(payload)  # type: ignore[arg-type]
+                handle.flush()
+                os.fsync(handle.fileno())
+        else:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                newline="",
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                handle.write(payload)  # type: ignore[arg-type]
+                handle.flush()
+                os.fsync(handle.fileno())
         os.replace(temporary, target)
     except BaseException:
         if temporary is not None:

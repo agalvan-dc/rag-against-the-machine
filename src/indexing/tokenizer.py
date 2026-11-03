@@ -14,6 +14,7 @@ Used by: ``src.indexing.lexical`` and ``src.retrieval.retriever``.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Iterable
 from typing import ClassVar
@@ -21,6 +22,8 @@ from typing import ClassVar
 from src.chunking import Chunk
 from src.utils import normalize_unicode
 
+TOKENIZER_VERSION = 1
+"""Version of the tokenisation rules, mixed into the index fingerprint."""
 
 _TOKEN_RE = re.compile(r"\d+(?:\.\d+)+|\w+", re.UNICODE)
 """Match dotted versions first, then identifiers and plain numbers."""
@@ -215,6 +218,25 @@ class Tokenizer:
         self.stopwords = self.DEFAULT_STOPWORDS | frozenset(extra)
         self.use_stemming = use_stemming
         self.min_stem_length = min_stem_length
+
+    def config(self) -> dict[str, object]:
+        """Return the JSON-friendly settings that affect tokenisation.
+
+        The digest is mixed into the index fingerprint: changing the rules,
+        the stopword set or the stemming options invalidates cached results
+        that were produced with a different tokenizer. The stopword list is
+        summarised by a digest so the manifest stays small.
+
+        Returns:
+            A deterministic mapping of version, stopword digest and options.
+        """
+        stopwords = "\n".join(sorted(self.stopwords)).encode("utf-8")
+        return {
+            "version": TOKENIZER_VERSION,
+            "stopwords_sha256": hashlib.sha256(stopwords).hexdigest(),
+            "use_stemming": self.use_stemming,
+            "min_stem_length": self.min_stem_length,
+        }
 
     def tokenize(self, text: str) -> list[str]:
         """Convert text into an ordered list of searchable terms.

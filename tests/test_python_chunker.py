@@ -49,16 +49,17 @@ def test_small_module_is_packed_into_one_chunk() -> None:
     assert chunks[0].symbol is None
 
 
-def test_function_chunk_starts_at_def_not_at_a_comment() -> None:
-    """Leading comments are not part of an AST node span."""
+def test_leading_comment_is_included_in_function_chunk() -> None:
+    """The comment that documents a function travels with its definition."""
     source = "# leading comment\ndef target():\n    return 1\n"
 
     chunks = PythonChunker().chunk(source, file_path=FILE)
 
     assert len(chunks) == 1
-    assert chunks[0].text.startswith("def target")
+    assert chunks[0].text.startswith("# leading comment")
+    assert "def target" in chunks[0].text
     assert chunks[0].symbol == "target"
-    assert chunks[0].first == source.index("def target")
+    assert chunks[0].first == 0
 
 
 def test_decorator_is_included_in_the_span() -> None:
@@ -70,6 +71,79 @@ def test_decorator_is_included_in_the_span() -> None:
     assert len(chunks) == 1
     assert chunks[0].text.startswith("@decorator")
     assert chunks[0].symbol == "target"
+
+
+def test_comment_between_definitions_is_attached_to_the_next_one() -> None:
+    """A comment above a definition is indexed with that definition."""
+    source = (
+        "def first():\n"
+        "    return 1\n"
+        "\n"
+        "# explains second\n"
+        "def second():\n"
+        "    return 2\n"
+    )
+
+    chunks = PythonChunker(max_chunk_size=60).chunk(
+        source,
+        file_path=FILE,
+    )
+
+    assert len(chunks) == 2
+    assert chunks[0].text.startswith("def first")
+    assert chunks[1].text.startswith("# explains second")
+    assert chunks[1].symbol == "second"
+
+
+def test_trailing_inline_comment_is_included() -> None:
+    """The rest of the definition line is not cut off."""
+    source = "def target():\n    return 1  # answer\n"
+
+    chunks = PythonChunker().chunk(source, file_path=FILE)
+
+    assert len(chunks) == 1
+    assert chunks[0].text.endswith("# answer\n")
+    _assert_valid(source, chunks)
+
+
+def test_trailing_comment_after_the_last_node_is_kept() -> None:
+    """Comments at end of file are not silently dropped."""
+    source = "def target():\n    return 1\n\n# trailer\n"
+
+    chunks = PythonChunker(max_chunk_size=30).chunk(
+        source,
+        file_path=FILE,
+    )
+
+    assert chunks[-1].text == "# trailer\n"
+    assert chunks[-1].last == len(source)
+    _assert_valid(source, chunks, 30)
+
+
+def test_non_whitespace_content_is_fully_covered() -> None:
+    """Headers, comments and code all reach the index exactly once."""
+    source = (
+        "#!/usr/bin/env python\n"
+        "# module license\n"
+        "\n"
+        "import os\n"
+        "\n"
+        "# helper documentation\n"
+        "def helper():\n"
+        "    return os.name  # inline\n"
+        "\n"
+        "# trailer\n"
+    )
+
+    chunks = PythonChunker(max_chunk_size=80).chunk(
+        source,
+        file_path=FILE,
+    )
+    emitted = "".join(chunk.text for chunk in chunks)
+
+    assert chunks[0].text.startswith("#!/usr/bin/env python")
+    assert "".join(emitted.split()) == "".join(source.split())
+    _assert_valid(source, chunks, 80)
 
 
 def test_oversized_class_splits_into_members() -> None:
@@ -148,13 +222,14 @@ def test_syntax_error_falls_back_to_line_windows() -> None:
 
 
 def test_unicode_offsets_are_exact() -> None:
-    """Accented characters before a definition do not shift the span."""
+    """Accented comments before a definition do not shift the span."""
     source = '# café\n\ndef target():\n    return "é"\n'
 
     chunks = PythonChunker().chunk(source, file_path=FILE)
 
     assert len(chunks) == 1
-    assert chunks[0].text.startswith("def target")
+    assert chunks[0].text.startswith("# café")
+    assert "def target" in chunks[0].text
     assert chunks[0].text == source[chunks[0].first:chunks[0].last]
 
 
