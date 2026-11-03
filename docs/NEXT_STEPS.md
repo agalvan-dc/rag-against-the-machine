@@ -20,15 +20,16 @@
 - **Fase 1, paso 2 terminado:** `Chunk` en `src/chunking/base.py` con validación, identificador estable, `from_span` y `search_text`.
 - **Fase 1, paso 3 terminado:** `CorpusFile` y `CorpusWalker` en `src/indexing/walker.py`; recorrido determinista, allowlist de 16 extensiones, prefijo lógico intacto.
 - **Fase 1, paso 4 terminado:** `PythonChunker`, `MarkdownChunker` y `TextChunker`, más `BaseChunker` y `line_windows` en `src/chunking/base.py`.
-- **94 tests de Fase 1 en verde** (`test_offsets.py`, `test_io.py`, `test_walker.py`, `test_chunk.py`, `test_python_chunker.py`, `test_markdown_chunker.py`, `test_text_chunker.py`) y 104 tests totales.
-- `make lint` limpio: flake8 + mypy en 62 archivos.
+- **Fase 1, paso 5: tests escritos, implementación pendiente.** `tests/test_tokenizer.py` contiene 26 tests que fijan el contrato de `Tokenizer`; la suite falla en colección hasta implementar la clase.
+- **94 tests de Fase 1 en verde antes del paso 5** (`test_offsets.py`, `test_io.py`, `test_walker.py`, `test_chunk.py`, `test_python_chunker.py`, `test_markdown_chunker.py`, `test_text_chunker.py`) y 104 tests totales. `tests/test_tokenizer.py` añade 26 tests de especificación que aún no pasan.
+- `make lint` limpio antes del paso 5: flake8 + mypy en 62 archivos. Ahora falla solo por el import de `Tokenizer` en los tests nuevos.
 - Estructura completa de `src/` y `tests/`, incluidos los cinco bonus, **solo con docstrings** (sin lógica todavía).
 - `README.md` en la raíz, en inglés y con las secciones del Chapter VIII (métricas pendientes).
 - Documentación de trabajo en `docs/`: `AGENTS.md`, `PLANNING.md`, `PROJECT_STATE.json`, `NEXT_STEPS.md`, `THEORY.md`, `rag.md`.
 
 ### Lo que falta para cerrar la Fase 1
 
-Los pasos 1, 2, 3 y 4 están cerrados. La indexación todavía **no se ejecuta**: falta el tokenizer, BM25, la persistencia, el orquestador y los comandos. `make index` fallará hasta implementarlos.
+Los pasos 1, 2, 3 y 4 están cerrados. El paso 5 tiene los tests escritos pero no la implementación. La indexación todavía **no se ejecuta**: falta implementar el tokenizer, BM25, la persistencia, el orquestador y los comandos. `make index` fallará hasta implementarlos.
 
 ---
 
@@ -44,7 +45,7 @@ No se salta un paso hasta que su test esté en verde.
 | 4 | ✅ | `PythonChunker` | `src/chunking/python_chunker.py` | Corta código por funciones, clases, imports y constantes | `tests/test_python_chunker.py` |
 | 5 | ✅ | `MarkdownChunker` | `src/chunking/markdown_chunker.py` | Corta documentación por títulos, párrafos, listas y tablas | `tests/test_markdown_chunker.py` |
 | 6 | ✅ | `TextChunker` | `src/chunking/text_chunker.py` | Corta el resto de archivos por ventanas de líneas | `tests/test_text_chunker.py` |
-| 7 | → | `Tokenizer` | `src/indexing/tokenizer.py` | Convierte texto en palabras, entendiendo nombres de código | `tests/test_tokenizer.py` |
+| 7 | 🧪 | `Tokenizer` | `src/indexing/tokenizer.py` | Convierte texto en palabras, entendiendo nombres de código; tests escritos, implementación pendiente | `tests/test_tokenizer.py` |
 | 8 |  | `BM25Index` | `src/indexing/lexical.py` | Construye el buscador y puntúa la relevancia | `tests/test_bm25.py` |
 | 9 |  | `IndexStore` | `src/indexing/store.py` | Guarda y carga el índice sin dejarlo a medias | `tests/test_store.py` |
 | 10 |  | `Indexer` | `src/indexing/indexer.py` | Orquesta todos los pasos y muestra progreso | `tests/test_indexer.py` |
@@ -74,9 +75,13 @@ No se salta un paso hasta que su test esté en verde.
 
 **Archivo:** `src/indexing/tokenizer.py`.
 
+**Estado:** tests escritos (26), implementación pendiente. `tests/test_tokenizer.py` ya define el contrato y falla en colección porque `Tokenizer` aún no existe.
+
 Debe convertir texto en tokens reutilizando la misma normalización en indexación y búsqueda: NFKC, minúsculas después de separar camelCase, identificadores completos más sus partes (`trust_remote_code` → `trust`, `remote`, `code`), rutas y símbolos. Quita stopwords naturales sin destruir sintaxis de código.
 
-**Test:** `tests/test_tokenizer.py` con una tabla de casos reales (`Qwen3ForCausalLM`, `FP8_MIN`, rutas, Unicode).
+**Contrato:** `Tokenizer` expone `tokenize`, `tokenize_query`, `tokenize_chunk` y `split_identifier`; atributos `stopwords`, `use_stemming` y `min_stem_length`. El detalle está en `PLANNING.md`, sección 1.10.
+
+**Test:** `tests/test_tokenizer.py` con 26 casos reales (`Qwen3ForCausalLM`, `FP8_MIN`, rutas, Unicode, stopwords y metadata de chunk).
 
 ### Por qué este orden
 

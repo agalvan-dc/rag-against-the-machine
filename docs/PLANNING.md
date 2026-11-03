@@ -543,7 +543,7 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
 
 ### 1.10 Tokenizer code-aware
 
-- [ ] **Objetivo:** tokens que preservan identificadores y capturan partes.
+- [~] **Objetivo:** tokens que preservan identificadores y capturan partes.
 - **Pasos:**
   - NFKC, lower.
   - Regex de identificadores/números.
@@ -553,8 +553,40 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
   - Stemming ligero opcional.
   - Tokens de path/símbolo/breadcrumb.
 - **Aceptación:** `trust_remote_code`, `Qwen3ForCausalLM`, `FP8_MIN` producen tokens esperados.
-- **Test:** `tests/test_tokenizer.py` con tabla de casos.
+- **Test:** `tests/test_tokenizer.py` (26 tests escritos; fallan hasta implementar la clase).
 - **Estimación:** 1.5 h.
+
+> Estado actual: **tests escritos, implementación pendiente**. La suite queda en rojo a propósito: los tests fijan el contrato antes de escribir `Tokenizer`.
+
+**Contrato de la clase `Tokenizer`:**
+
+```python
+class Tokenizer:
+    DEFAULT_STOPWORDS: ClassVar[frozenset[str]]
+    stopwords: frozenset[str]
+    use_stemming: bool
+    min_stem_length: int
+
+    def __init__(
+        self,
+        *,
+        stopwords: Iterable[str] | None = None,
+        use_stemming: bool = False,
+        min_stem_length: int = 6,
+    ) -> None: ...
+
+    def tokenize(self, text: str) -> list[str]: ...
+    def tokenize_query(self, text: str) -> list[str]: ...
+    def tokenize_chunk(self, chunk: Chunk) -> list[str]: ...
+    @staticmethod
+    def split_identifier(token: str) -> list[str]: ...
+```
+
+- `__init__`: guarda `stopwords` (las de por defecto más las extra), `use_stemming` y `min_stem_length`; valida que `min_stem_length >= 1`.
+- `tokenize`: normaliza NFKC, extrae identificadores/números, conserva el token completo y sus partes, elimina stopwords y devuelve una lista con duplicados para que BM25 calcule `tf`.
+- `tokenize_query`: usa el mismo núcleo y deduplica preservando el orden de aparición.
+- `tokenize_chunk`: tokeniza `chunk.search_text` para incluir cuerpo, ruta, símbolo y breadcrumb.
+- `split_identifier`: separa `snake_case`, `camelCase` y `kebab-case`; devuelve las partes en minúsculas sin filtrar stopwords.
 
 ### 1.11 Construcción del índice BM25
 
@@ -1897,7 +1929,7 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
 - [ ] 1.6 oversize/fallback
 - [ ] 1.7–1.8 Markdown
 - [ ] 1.9 texto
-- [ ] 1.10 tokenizer
+- [~] 1.10 tokenizer
 - [ ] 1.11 BM25 build
 - [ ] 1.12 persistencia
 - [ ] 1.13 CLI index

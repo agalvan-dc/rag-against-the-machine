@@ -13,7 +13,7 @@
     "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
     "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
     "current_phase": "phase_1_indexing",
-    "current_focus": "Fase 0 completada y pasos 1-4 de la Fase 1 terminados: utilidades de texto/I-O, modelo Chunk, CorpusWalker y los tres chunkers, con 94 tests de Fase 1 y 104 totales en verde. Siguiente: implementar el Tokenizer code-aware.",
+    "current_focus": "Fase 0 completada y pasos 1-4 de la Fase 1 terminados: utilidades de texto/I-O, modelo Chunk, CorpusWalker y los tres chunkers. El paso 5 tiene 26 tests de especificación escritos, pero Tokenizer sigue sin implementar; la suite está en rojo hasta cerrarlo.",
     "implementation_started": true,
     "scaffolding_done": true,
     "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
@@ -102,6 +102,7 @@
       "text_utilities": "done",
       "chunk_model": "done",
       "corpus_walking": "done",
+      "tokenizer": "in_progress",
       "python_chunking": "done",
       "markdown_chunking": "done",
       "text_chunking": "done",
@@ -127,8 +128,8 @@
     "verification": {
       "lint": "pass inside Docker (flake8 + mypy mandatory flags)",
       "mypy": "pass inside Docker; python_version subido a 3.12 para los stubs de numpy",
-      "pytest": "104 passed inside Docker (10 base + 94 de la Fase 1)",
-      "phase1_tests": "94 passed: offsets (20), io (15), walker (18), chunk (14), python_chunker (11), markdown_chunker (10), text_chunker (6)",
+      "pytest": "104 passed before step 5; tests/test_tokenizer.py (26 spec tests) currently fails at collection because Tokenizer is not implemented.",
+      "phase1_tests": "94 passing: offsets (20), io (15), walker (18), chunk (14), python_chunker (11), markdown_chunker (10), text_chunker (6); 26 tokenizer spec tests written and red until step 5.",
       "docs_layout": "README.md en la raíz con enlaces a docs/; docs/PROJECT_STATE.json valida como JSON; docs/NEXT_STEPS.md añadido",
       "make_help": "pass; 34 targets listed",
       "readme_first_line": "pass; primera línea itálica exacta y README en inglés con todas las secciones del subject",
@@ -163,6 +164,7 @@
       "src/indexing/walker.py CorpusFile + CorpusWalker implemented (deterministic order, extension allowlist, ignored dirs, logical prefix)",
       "src/chunking/python_chunker.py, markdown_chunker.py, text_chunker.py implemented",
       "tests/test_offsets.py, tests/test_io.py, tests/test_chunk.py, tests/test_walker.py, tests/test_python_chunker.py, tests/test_markdown_chunker.py, tests/test_text_chunker.py (94 tests)",
+      "tests/test_tokenizer.py (26 spec tests, red until Tokenizer implementation)",
       "src/ full module skeleton (config, chunking, indexing, retrieval, generation, utils, pipeline, evaluation, api)",
       "tests/ full test skeleton including bonus modules",
       "tests/fixtures/README.md + data/README.md",
@@ -357,6 +359,12 @@
       "decision": "Documentación de trabajo en docs/ (PLANNING, THEORY, PROJECT_STATE, AGENTS, NEXT_STEPS, rag.md) y README.md obligatorio en la raíz.",
       "rationale": "Mantiene la raíz limpia y el README donde el subject lo exige; las rutas internas de los documentos se actualizan a docs/.",
       "status": "accepted"
+    },
+    {
+      "id": "D012",
+      "decision": "El Tokenizer expone tokenize, tokenize_query, tokenize_chunk y split_identifier; conserva el token completo y sus partes, elimina solo stopwords naturales y deduplica únicamente en query.",
+      "rationale": "Mantiene la misma tokenización en indexación y búsqueda, preserva identificadores de código y permite que BM25 calcule tf con duplicados en index.",
+      "status": "accepted"
     }
   ],
   "invariants": [
@@ -390,8 +398,8 @@
       "id": "N004",
       "priority": "P0",
       "phase": "1.10",
-      "task": "Implementar el Tokenizer code-aware en src/indexing/tokenizer.py.",
-      "acceptance": "El mismo tokenizer se usa en index y query; snake_case/camelCase/identificadores y stopwords cubiertos por tests."
+      "task": "Implementar el Tokenizer code-aware en src/indexing/tokenizer.py para poner en verde los 26 tests ya escritos.",
+      "acceptance": "Los 26 tests de tests/test_tokenizer.py pasan; el mismo tokenizer se usa en index y query; snake_case/camelCase/identificadores, stopwords, rutas y metadata de chunk quedan cubiertos."
     },
     {
       "id": "N005",
