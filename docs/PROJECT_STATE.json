@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "generated_at": "2026-10-26",
-  "last_updated": "2026-11-02",
+  "last_updated": "2026-11-03",
   "project": {
     "name": "rag-against-the-machine",
     "title": "RAG against the machine",
@@ -13,7 +13,7 @@
     "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
     "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
     "current_phase": "phase_1_indexing",
-    "current_focus": "Fase 0 completada y pasos 1-4 de la Fase 1 terminados: utilidades de texto/I-O, modelo Chunk, CorpusWalker y los tres chunkers. El paso 5 tiene 26 tests de especificación escritos, pero Tokenizer sigue sin implementar; la suite está en rojo hasta cerrarlo.",
+    "current_focus": "Fase 0 completada y pasos 1-5 de la Fase 1 terminados: utilidades de texto/I-O, modelo Chunk, CorpusWalker, los tres chunkers y el Tokenizer code-aware (26 tests en verde). Los __init__.py de utils, chunking e indexing reexportan las piezas terminadas. Siguiente: BM25Index en src/indexing/lexical.py.",
     "implementation_started": true,
     "scaffolding_done": true,
     "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
@@ -94,7 +94,7 @@
     }
   },
   "status": {
-    "overall_percent": 30,
+    "overall_percent": 32,
     "mandatory": {
       "setup_and_layout": "done",
       "scaffolding": "done",
@@ -102,7 +102,7 @@
       "text_utilities": "done",
       "chunk_model": "done",
       "corpus_walking": "done",
-      "tokenizer": "in_progress",
+      "tokenizer": "done",
       "python_chunking": "done",
       "markdown_chunking": "done",
       "text_chunking": "done",
@@ -126,10 +126,11 @@
       "http_api": "pending"
     },
     "verification": {
-      "lint": "pass inside Docker (flake8 + mypy mandatory flags)",
-      "mypy": "pass inside Docker; python_version subido a 3.12 para los stubs de numpy",
-      "pytest": "104 passed before step 5; tests/test_tokenizer.py (26 spec tests) currently fails at collection because Tokenizer is not implemented.",
-      "phase1_tests": "94 passing: offsets (20), io (15), walker (18), chunk (14), python_chunker (11), markdown_chunker (10), text_chunker (6); 26 tokenizer spec tests written and red until step 5.",
+      "lint": "pass with flake8 + mypy mandatory flags in the project .venv (Docker image not rebuilt in this session)",
+      "mypy": "pass in the project .venv; python_version subido a 3.12 para los stubs de numpy",
+      "pytest": "129 passed, 1 failed. The only failure is tests/test_walker.py::test_real_corpus_count_and_prefix: the working copy has 2874 corpus files (289 extra files ignored by .gitignore), while the test pins the committed count of 2585. Not caused by the tokenizer; a fresh clone should match 2585/2489.",
+      "phase1_tests": "120 phase-1 tests: 119 pass, 1 environment-only walker count failure. 94 previous tests still green; 26 tokenizer tests now green.",
+      "tokenizer_tests": "26 passed in tests/test_tokenizer.py (NFKC, identifiers, camel/snake/kebab, versions, paths, stopwords, Unicode, query dedup, chunk metadata).",
       "docs_layout": "README.md en la raíz con enlaces a docs/; docs/PROJECT_STATE.json valida como JSON; docs/NEXT_STEPS.md añadido",
       "make_help": "pass; 34 targets listed",
       "readme_first_line": "pass; primera línea itálica exacta y README en inglés con todas las secciones del subject",
@@ -162,9 +163,11 @@
       "src/utils/io.py + src/utils/text.py implemented (atomic writes, JSON/JSONL, offsets, clamp, windows, NFKC)",
       "src/chunking/base.py Chunk + BaseChunker + line_windows implemented (validation, stable id, from_span, search_text, windows)",
       "src/indexing/walker.py CorpusFile + CorpusWalker implemented (deterministic order, extension allowlist, ignored dirs, logical prefix)",
+      "src/indexing/tokenizer.py Tokenizer implemented (NFKC, code-aware identifier split, stopwords, versions, paths, query dedup, chunk metadata, optional light stemming)",
+      "src/utils/__init__.py, src/chunking/__init__.py and src/indexing/__init__.py re-export the implemented utilities, chunks, chunkers, walker and tokenizer",
       "src/chunking/python_chunker.py, markdown_chunker.py, text_chunker.py implemented",
       "tests/test_offsets.py, tests/test_io.py, tests/test_chunk.py, tests/test_walker.py, tests/test_python_chunker.py, tests/test_markdown_chunker.py, tests/test_text_chunker.py (94 tests)",
-      "tests/test_tokenizer.py (26 spec tests, red until Tokenizer implementation)",
+      "tests/test_tokenizer.py (26 tests, green)",
       "src/ full module skeleton (config, chunking, indexing, retrieval, generation, utils, pipeline, evaluation, api)",
       "tests/ full test skeleton including bonus modules",
       "tests/fixtures/README.md + data/README.md",
@@ -179,7 +182,7 @@
     ],
     "artifacts_pending": [
       "README.md: completar Performance analysis y Challenges faced con datos reales",
-      "Implementación real de src/indexing/tokenizer.py, lexical.py, store.py, indexer.py, src/retrieval/, src/generation/, src/pipeline.py",
+      "Implementación real de src/indexing/lexical.py, store.py, indexer.py, src/retrieval/, src/generation/, src/pipeline.py",
       "tests/ (casos reales, ahora solo docstrings)",
       "data/processed/ (índice BM25)",
       "data/output/ (resultados)",
@@ -389,6 +392,7 @@
     "Leer archivos con UTF-8 errors='replace' cambia offsets si hay bytes inválidos; usar la misma función en index y answer.",
     "Los datasets públicos tienen 1 source por pregunta; no asumir que el privado también (soportar multi-source en evaluate).",
     "No sobreajustar a los 199 archivos GT públicos: el privado probablemente cubre otros archivos.",
+    "El workspace actual tiene 2874 ficheros físicos en data/raw (289 extra bajo directorios models/, ignorados por .gitignore) frente a los 2585 comprometidos; por eso el test de recuento real puede fallar localmente. En un clon limpio el recuento vuelve a 2585/2489.",
     "El bonus de embeddings puede exceder los 5 min de indexación si se activa por defecto; mantenerlo opt-in.",
     "uv.lock debe regenerarse tras cambiar pyproject; la imagen usa --frozen.",
     "En Docker el HOME válido es /home/appuser y los caches viven en /cache/huggingface y /cache/uv, montados desde el host."
@@ -398,14 +402,16 @@
       "id": "N004",
       "priority": "P0",
       "phase": "1.10",
+      "status": "done",
       "task": "Implementar el Tokenizer code-aware en src/indexing/tokenizer.py para poner en verde los 26 tests ya escritos.",
-      "acceptance": "Los 26 tests de tests/test_tokenizer.py pasan; el mismo tokenizer se usa en index y query; snake_case/camelCase/identificadores, stopwords, rutas y metadata de chunk quedan cubiertos."
+      "acceptance": "Los 26 tests de tests/test_tokenizer.py pasan; el mismo tokenizer se usa en index y query; snake_case/camelCase/identificadores, stopwords, rutas y metadata de chunk quedan cubiertas.",
+      "result": "Implementado en src/indexing/tokenizer.py; 26/26 tests verdes; flake8 + mypy limpios."
     },
     {
       "id": "N005",
       "priority": "P0",
       "phase": "1.11-1.12",
-      "task": "Implementar BM25Index en src/indexing/lexical.py e IndexStore en src/indexing/store.py.",
+      "task": "Escribir primero los casos de tests/test_bm25.py y después implementar BM25Index en src/indexing/lexical.py; a continuación IndexStore en src/indexing/store.py.",
       "acceptance": "Postings, df, avgdl e IDF correctos; guardado/carga atómica con manifest y fingerprint; tests verdes."
     },
     {

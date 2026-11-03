@@ -543,7 +543,7 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
 
 ### 1.10 Tokenizer code-aware
 
-- [~] **Objetivo:** tokens que preservan identificadores y capturan partes.
+- [x] **Objetivo:** tokens que preservan identificadores y capturan partes.
 - **Pasos:**
   - NFKC, lower.
   - Regex de identificadores/números.
@@ -553,10 +553,10 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
   - Stemming ligero opcional.
   - Tokens de path/símbolo/breadcrumb.
 - **Aceptación:** `trust_remote_code`, `Qwen3ForCausalLM`, `FP8_MIN` producen tokens esperados.
-- **Test:** `tests/test_tokenizer.py` (26 tests escritos; fallan hasta implementar la clase).
+- **Test:** `tests/test_tokenizer.py` (26 tests, todos en verde).
 - **Estimación:** 1.5 h.
 
-> Estado actual: **tests escritos, implementación pendiente**. La suite queda en rojo a propósito: los tests fijan el contrato antes de escribir `Tokenizer`.
+> Estado actual: **terminado y verificado**. `Tokenizer` implementa el contrato completo y los 26 tests pasan.
 
 **Contrato de la clase `Tokenizer`:**
 
@@ -1929,7 +1929,7 @@ class Tokenizer:
 - [ ] 1.6 oversize/fallback
 - [ ] 1.7–1.8 Markdown
 - [ ] 1.9 texto
-- [~] 1.10 tokenizer
+- [x] 1.10 tokenizer
 - [ ] 1.11 BM25 build
 - [ ] 1.12 persistencia
 - [ ] 1.13 CLI index

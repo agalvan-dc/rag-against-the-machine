@@ -2,7 +2,7 @@
 
 > Documento vivo. La versión detallada del plan está en `PLANNING.md` (sección **1.0** para la guía de indexación sin tecnicismos). El estado máquina-legible está en `PROJECT_STATE.json`.
 
-**Última actualización:** 2026-11-02
+**Última actualización:** 2026-11-03
 
 ---
 
@@ -20,16 +20,17 @@
 - **Fase 1, paso 2 terminado:** `Chunk` en `src/chunking/base.py` con validación, identificador estable, `from_span` y `search_text`.
 - **Fase 1, paso 3 terminado:** `CorpusFile` y `CorpusWalker` en `src/indexing/walker.py`; recorrido determinista, allowlist de 16 extensiones, prefijo lógico intacto.
 - **Fase 1, paso 4 terminado:** `PythonChunker`, `MarkdownChunker` y `TextChunker`, más `BaseChunker` y `line_windows` en `src/chunking/base.py`.
-- **Fase 1, paso 5: tests escritos, implementación pendiente.** `tests/test_tokenizer.py` contiene 26 tests que fijan el contrato de `Tokenizer`; la suite falla en colección hasta implementar la clase.
-- **94 tests de Fase 1 en verde antes del paso 5** (`test_offsets.py`, `test_io.py`, `test_walker.py`, `test_chunk.py`, `test_python_chunker.py`, `test_markdown_chunker.py`, `test_text_chunker.py`) y 104 tests totales. `tests/test_tokenizer.py` añade 26 tests de especificación que aún no pasan.
-- `make lint` limpio antes del paso 5: flake8 + mypy en 62 archivos. Ahora falla solo por el import de `Tokenizer` en los tests nuevos.
+- **Fase 1, paso 5 terminado:** `Tokenizer` implementado en `src/indexing/tokenizer.py`. Los 26 tests de `tests/test_tokenizer.py` están en verde: NFKC, identificadores completos y partes, camelCase/snake_case/kebab, versiones, rutas, stopwords, Unicode, deduplicación de query y metadata de chunk.
+- **Los `__init__.py` de `src.utils`, `src.chunking` e `src.indexing` ya reexportan las piezas terminadas** (`Tokenizer`, chunkers, `Chunk`, `CorpusWalker`, utilidades de I/O y texto), así que el resto del proyecto puede importarlas desde el paquete.
+- **120 tests de Fase 1**: 119 pasan y 1 es un falso negativo de entorno. Los 94 anteriores siguen verdes, los 26 del tokenizer también. `tests/test_walker.py::test_real_corpus_count_and_prefix` falla solo porque el workspace contiene 2874 archivos en `data/raw` (289 extras del corpus, ignorados por `.gitignore`), no 2585; no es un fallo de código.
+- Flake8 + mypy limpios con los flags obligatorios en `src` y `tests` (62 archivos); ejecutados con el `.venv` del proyecto porque la imagen Docker no estaba construida en esta sesión.
 - Estructura completa de `src/` y `tests/`, incluidos los cinco bonus, **solo con docstrings** (sin lógica todavía).
 - `README.md` en la raíz, en inglés y con las secciones del Chapter VIII (métricas pendientes).
 - Documentación de trabajo en `docs/`: `AGENTS.md`, `PLANNING.md`, `PROJECT_STATE.json`, `NEXT_STEPS.md`, `THEORY.md`, `rag.md`.
 
 ### Lo que falta para cerrar la Fase 1
 
-Los pasos 1, 2, 3 y 4 están cerrados. El paso 5 tiene los tests escritos pero no la implementación. La indexación todavía **no se ejecuta**: falta implementar el tokenizer, BM25, la persistencia, el orquestador y los comandos. `make index` fallará hasta implementarlos.
+Los pasos 1 a 5 están cerrados. La indexación todavía **no se ejecuta**: falta implementar BM25, la persistencia, el orquestador y los comandos. `make index` fallará hasta cerrar esos pasos.
 
 ---
 
@@ -45,8 +46,8 @@ No se salta un paso hasta que su test esté en verde.
 | 4 | ✅ | `PythonChunker` | `src/chunking/python_chunker.py` | Corta código por funciones, clases, imports y constantes | `tests/test_python_chunker.py` |
 | 5 | ✅ | `MarkdownChunker` | `src/chunking/markdown_chunker.py` | Corta documentación por títulos, párrafos, listas y tablas | `tests/test_markdown_chunker.py` |
 | 6 | ✅ | `TextChunker` | `src/chunking/text_chunker.py` | Corta el resto de archivos por ventanas de líneas | `tests/test_text_chunker.py` |
-| 7 | 🧪 | `Tokenizer` | `src/indexing/tokenizer.py` | Convierte texto en palabras, entendiendo nombres de código; tests escritos, implementación pendiente | `tests/test_tokenizer.py` |
-| 8 |  | `BM25Index` | `src/indexing/lexical.py` | Construye el buscador y puntúa la relevancia | `tests/test_bm25.py` |
+| 7 | ✅ | `Tokenizer` | `src/indexing/tokenizer.py` | Convierte texto en palabras, entendiendo nombres de código, rutas y versiones | `tests/test_tokenizer.py` |
+| 8 | 🧪 | `BM25Index` | `src/indexing/lexical.py` | Construye el buscador y puntúa la relevancia; `test_bm25.py` solo tiene el docstring de especificación | `tests/test_bm25.py` |
 | 9 |  | `IndexStore` | `src/indexing/store.py` | Guarda y carga el índice sin dejarlo a medias | `tests/test_store.py` |
 | 10 |  | `Indexer` | `src/indexing/indexer.py` | Orquesta todos los pasos y muestra progreso | `tests/test_indexer.py` |
 | 11 |  | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | Envoltorio de terminal con Python Fire | `make index` |
@@ -71,17 +72,27 @@ No se salta un paso hasta que su test esté en verde.
 - `TextChunker` devuelve un chunk si el archivo cabe; si no, ventanas de líneas con overlap 120 y fallback por caracteres para JSON minificado.
 - Todos los chunks cumplen `0 <= first < last <= len(text)`, `text == original[first:last]` y `length <= max_chunk_size`.
 
-### Siguiente: paso 5 — `Tokenizer`
+### Cerrado: paso 5 — `Tokenizer`
 
 **Archivo:** `src/indexing/tokenizer.py`.
 
-**Estado:** tests escritos (26), implementación pendiente. `tests/test_tokenizer.py` ya define el contrato y falla en colección porque `Tokenizer` aún no existe.
-
-Debe convertir texto en tokens reutilizando la misma normalización en indexación y búsqueda: NFKC, minúsculas después de separar camelCase, identificadores completos más sus partes (`trust_remote_code` → `trust`, `remote`, `code`), rutas y símbolos. Quita stopwords naturales sin destruir sintaxis de código.
+**Estado:** implementado y verde. Normaliza NFKC, extrae versiones (`0.10.1`) e identificadores, conserva el token completo y añade sus partes (`trust_remote_code` → `trust`, `remote`, `code`), separa camelCase (`Qwen3ForCausalLM` → `qwen3`, `causal`, `lm`), filtra stopwords naturales sin tocar `not`, `no`, `only`, `all`, `any` ni nombres cortos de código, y deduplica solo en query. `tokenize_chunk` usa `chunk.search_text` para incluir ruta, símbolo y breadcrumb.
 
 **Contrato:** `Tokenizer` expone `tokenize`, `tokenize_query`, `tokenize_chunk` y `split_identifier`; atributos `stopwords`, `use_stemming` y `min_stem_length`. El detalle está en `PLANNING.md`, sección 1.10.
 
 **Test:** `tests/test_tokenizer.py` con 26 casos reales (`Qwen3ForCausalLM`, `FP8_MIN`, rutas, Unicode, stopwords y metadata de chunk).
+
+### Siguiente: paso 6 — `BM25Index`
+
+**Archivo:** `src/indexing/lexical.py`.
+
+**Estado:** pendiente. `tests/test_bm25.py` todavía es un docstring de especificación; primero hay que escribir los casos, luego implementar.
+
+**Qué debe hacer:** construir un índice invertido en Python puro sobre los `Chunk` ya tokenizados. Para cada término guarda la lista de `(chunk_index, tf)`; para cada chunk guarda su longitud; y globalmente guarda `n_chunks`, `avgdl`, `df` e IDF precalculado. Al buscar acumula la puntuación BM25 de los términos de la query y devuelve los `k` mejores con desempate determinista.
+
+**Contrato mínimo:** parámetros `k1` (por defecto 1.5) y `b` (por defecto 0.75) persistidos junto al índice; `build(chunks, tokenizer)`, `search(tokens, k)`, `score(...)` y serialización/deserialización de postings. El detalle está en `PLANNING.md`, sección 1.11, y la teoría en `THEORY.md`.
+
+**Test:** `tests/test_bm25.py` debe comparar postings, `df`, `avgdl`, IDF y scores con un cálculo manual sobre 3–4 chunks diminutos; además `k=0` devuelve lista vacía y un término inexistente puntúa 0 sin romper.
 
 ### Por qué este orden
 
