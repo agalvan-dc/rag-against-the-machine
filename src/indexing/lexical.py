@@ -1,11 +1,14 @@
 """Lexical retrieval: BM25 index construction and scoring.
 
-Implements BM25 over a pure-Python inverted index: per-chunk term frequencies,
-document lengths, document frequencies, average document length and
-precomputed IDF. Also exposes query scoring with the ``k1`` and ``b``
-parameters stored in the manifest. No external BM25 library is used, which
-keeps tokenisation, field weights, persistence and incremental updates under
-our control.
+Implements BM25 over an inverted index: per-chunk term frequencies, document
+lengths, document frequencies, average document length and precomputed IDF.
+The postings are built in pure Python and serialised as JSON; query scoring is
+vectorised with NumPy, so a search touches only the posting lists of the query
+terms and accumulates their scores in one array instead of one Python
+dictionary update per posting.
+
+No external BM25 library is used, which keeps tokenisation, field weights,
+persistence and incremental updates under our control.
 
 Used by: ``src.indexing.indexer`` (build) and ``src.retrieval.retriever``
 (query).
@@ -16,6 +19,9 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+
+import numpy as np
+from numpy.typing import NDArray
 
 from src.chunking import Chunk
 
@@ -164,6 +170,11 @@ class BM25Index:
         self.idf_scores: dict[str, float] = {}
         self.n_chunks = 0
         self.avgdl = 0.0
+        self._posting_arrays: dict[
+            str,
+            tuple[NDArray[np.int64], NDArray[np.float64]],
+        ] = {}
+        self._lengths: NDArray[np.float64] | None = None
 
     def build(self, tokenized_docs: Iterable[Sequence[str]]) -> None:
         """Replace the current index with one built from tokenised chunks.
@@ -176,21 +187,37 @@ class BM25Index:
             tokenized_docs: One sequence of tokens per chunk. Duplicates are
                 meaningful because they encode the term frequency.
         """
+        self.build_from_counts(Counter(tokens) for tokens in tokenized_docs)
+
+    def build_from_counts(
+        self,
+        term_counts: Iterable[Mapping[str, int]],
+    ) -> None:
+        """Replace the index using precomputed per-chunk term frequencies.
+
+        This is the hot path of indexing: the tokenizer has already counted
+        each chunk, so the build loop only has to append postings.
+
+        Args:
+            term_counts: One mapping of term to frequency per chunk. Frequencies
+                must be non-negative integers.
+        """
         postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
-        document_frequencies: dict[str, int] = {}
         doc_lengths: list[int] = []
 
-        for chunk_index, tokens in enumerate(tokenized_docs):
-            frequencies = Counter(tokens)
+        for chunk_index, frequencies in enumerate(term_counts):
             doc_lengths.append(sum(frequencies.values()))
             for term, frequency in frequencies.items():
                 postings[term].append((chunk_index, frequency))
-                document_frequencies[term] = (
-                    document_frequencies.get(term, 0) + 1
-                )
 
         n_chunks = len(doc_lengths)
         avgdl = sum(doc_lengths) / n_chunks if n_chunks else 0.0
+        # A term appears at most once per posting list, so its length is its
+        # document frequency. Deriving it here avoids one dictionary update per
+        # (chunk, term) pair during the hot build loop.
+        document_frequencies = {
+            term: len(entries) for term, entries in postings.items()
+        }
         idf_scores = {
             term: _inverse_document_frequency(df, n_chunks)
             for term, df in document_frequencies.items()
@@ -202,6 +229,7 @@ class BM25Index:
         self.idf_scores = idf_scores
         self.n_chunks = n_chunks
         self.avgdl = avgdl
+        self._clear_arrays()
 
     @classmethod
     def from_chunks(
@@ -266,6 +294,10 @@ class BM25Index:
     ) -> list[tuple[int, float]]:
         """Return the ``k`` best chunks for a tokenised query.
 
+        Scoring is vectorised with NumPy: each query term contributes one
+        array operation over its posting list, and the final ranking uses a
+        stable lexicographic sort so ties keep ascending chunk order.
+
         Args:
             query_tokens: Tokenised query. Duplicates are ignored.
             k: Maximum number of results. Non-positive values return ``[]``.
@@ -278,20 +310,35 @@ class BM25Index:
         if k <= 0 or self.n_chunks == 0 or self.avgdl <= 0.0:
             return []
 
-        scores: dict[int, float] = defaultdict(float)
-        for term in dict.fromkeys(query_tokens):
-            idf = self.idf_scores.get(term, 0.0)
-            if idf == 0.0:
-                continue
-            for chunk_index, frequency in self.postings.get(term, ()):
-                scores[chunk_index] += self._score_term(
-                    idf,
-                    frequency,
-                    self.doc_lengths[chunk_index],
-                )
+        terms = [
+            term
+            for term in dict.fromkeys(query_tokens)
+            if self.idf_scores.get(term, 0.0) != 0.0
+        ]
+        if not terms:
+            return []
 
-        ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
-        return ranked[:k]
+        lengths = self._length_array()
+        norm = self.k1 * (1.0 - self.b + self.b * lengths / self.avgdl)
+        scores = np.zeros(self.n_chunks, dtype=np.float64)
+        for term in terms:
+            indices, frequencies = self._posting_arrays_for(term)
+            if indices.size == 0:
+                continue
+            denominator = frequencies + norm[indices]
+            scores[indices] += (
+                self.idf_scores[term]
+                * frequencies
+                * (self.k1 + 1.0)
+                / denominator
+            )
+
+        candidates = np.flatnonzero(scores > 0.0)
+        if candidates.size == 0:
+            return []
+        order = np.lexsort((candidates, -scores[candidates]))
+        top = candidates[order[:k]]
+        return [(int(index), float(scores[index])) for index in top]
 
     def to_dict(self) -> dict[str, object]:
         """Serialise the index into JSON-friendly values.
@@ -373,11 +420,46 @@ class BM25Index:
         }
         index.n_chunks = n_chunks
         index.avgdl = sum(doc_lengths) / n_chunks if n_chunks else 0.0
+        index._clear_arrays()
         return index
 
     def __len__(self) -> int:
         """Return the number of indexed chunks."""
         return self.n_chunks
+
+    def _clear_arrays(self) -> None:
+        """Drop the NumPy views so the next search rebuilds them."""
+        self._posting_arrays.clear()
+        self._lengths = None
+
+    def _length_array(self) -> NDArray[np.float64]:
+        """Return the cached document lengths as a float64 array."""
+        if self._lengths is None:
+            self._lengths = np.asarray(self.doc_lengths, dtype=np.float64)
+        return self._lengths
+
+    def _posting_arrays_for(
+        self,
+        term: str,
+    ) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
+        """Return cached index/frequency arrays for one term's postings."""
+        cached = self._posting_arrays.get(term)
+        if cached is not None:
+            return cached
+        entries = self.postings.get(term)
+        if not entries:
+            result: tuple[NDArray[np.int64], NDArray[np.float64]] = (
+                np.empty(0, dtype=np.int64),
+                np.empty(0, dtype=np.float64),
+            )
+        else:
+            pairs = np.asarray(entries, dtype=np.int64)
+            result = (
+                pairs[:, 0],
+                pairs[:, 1].astype(np.float64),
+            )
+        self._posting_arrays[term] = result
+        return result
 
     def _term_score(self, term: str, chunk_index: int) -> float:
         """Score one term in one chunk, looking up its posting."""

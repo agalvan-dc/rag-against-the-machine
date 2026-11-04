@@ -38,8 +38,7 @@ length is always `last - first`.
   retrieval and hybrid fusion are opt-in flags.
 - **Code-aware chunking.** A Python AST chunker and a Markdown heading/fence
   chunker produce different, complementary segmentations.
-- **No black boxes.** The tokenizer, BM25 scorer and inverted index are plain
-  Python; there is no `rank_bm25` or vector database dependency.
+- **No black boxes.** The tokenizer, BM25 scorer and inverted index are implemented in this repository; there is no `rank_bm25` or vector database dependency. Postings are plain Python and query scoring is vectorised with NumPy.
 - **Reproducible.** Dependencies are pinned by `uv.lock`; the container builds
   with `--frozen`.
 - **CPU only.** `torch` is installed from the PyTorch CPU index.
@@ -85,7 +84,7 @@ length is always `last - first`.
 | `src/models.py` | Pydantic contracts: `MinimalSource`, `UnansweredQuestion`, `AnsweredQuestion`, `RagDataset`, `MinimalSearchResults`, `MinimalAnswer`, `StudentSearchResults`, `StudentSearchResultsAndAnswer`. |
 | `src/config.py` | Paths, defaults and validation shared by every command; no hard-coded corpus or dataset paths. |
 | `src/chunking/` | `base.py` (Chunk model + offsets), `python_chunker.py` (AST), `markdown_chunker.py` (headings, fences, tables), `text_chunker.py` (sliding window fallback). |
-| `src/indexing/` | `walker.py` (deterministic corpus walk), `tokenizer.py` (code-aware), `lexical.py` (BM25 + postings), `semantic.py` (bonus embeddings), `incremental.py` (bonus 3), `store.py` (atomic persistence + manifest), `indexer.py` (orchestration), `inspection.py` (`stats`/`show_chunk`). |
+| `src/indexing/` | `walker.py` (deterministic corpus walk), `tokenizer.py` (code-aware), `lexical.py` (BM25 + NumPy scoring), `semantic.py` (bonus embeddings), `incremental.py` (bonus 3), `store.py` (atomic persistence + swap), `manifest.py` (manifest + fingerprints), `artifacts.py` (chunk rows + gzip JSON), `validation.py`, `hashing.py`, `constants.py`, `indexer.py` (orchestration), `inspection.py` (`stats`/`show_chunk`). |
 | `src/retrieval/` | `retriever.py` (top-k, neighbour expansion), `hybrid.py` (bonus RRF), `cache.py` (bonus query cache), `router.py` (optional docs/code routing). |
 | `src/generation/` | `context.py` (span reading, token budget), `prompt.py` (templates), `llm.py` (Qwen3 loading and generation). |
 | `src/utils/` | `io.py` (UTF-8 reads, atomic writes), `text.py` (offsets/windows), `paths.py` (path + extension policy), `logging_utils.py` (errors without tracebacks). |
@@ -124,7 +123,9 @@ evaluator's `max_context_length`). Character offsets are half-open
    (identifier splitting on `_`/`.`/camelCase, stemming-free normalization,
    path and symbol tokens, stop-word removal for prose only).
 2. BM25 (`k1 = 1.5`, `b = 0.75`) scores every chunk from an inverted index with
-   precomputed document frequencies and lengths.
+   precomputed document frequencies and lengths. Posting lists are cached as
+   NumPy arrays, so all chunks matching a query term are scored in one vector
+   operation; the ranking is stable and ties keep ascending chunk order.
 3. The top-k chunks are mapped back to `MinimalSource` objects. Neighbouring
    chunks from the same file can be merged when they are contiguous and the
    merged span stays under 2000 characters.
@@ -140,16 +141,23 @@ is at least **0.05**.
 
 ## Performance analysis
 
-> `TODO` after the first end-to-end run. Target budget from the subject:
-> indexing ≤ 5 min, 200 queries ≤ 90 s, recall@5 ≥ 80% (docs) and ≥ 50% (code).
+Target budget from the subject: indexing ≤ 5 min, 200 queries ≤ 90 s,
+recall@5 ≥ 80% (docs) and ≥ 50% (code).
 
 | Metric | Target | Measured |
 | --- | --- | --- |
-| Indexing time (2585 files) | ≤ 300 s | `TODO` |
-| 200 queries (warm) | ≤ 90 s | `TODO` |
+| Indexing time (2,655 indexable files / 26,944 chunks) | ≤ 300 s | **~15–16 s** |
+| BM25 search (199 public questions) | — | **1.9 s total / 9.6 ms per query** |
+| 200 queries (warm, full pipeline) | ≤ 90 s | `TODO` after retrieval is wired |
 | Recall@5 — docs | ≥ 80% | `TODO` |
 | Recall@5 — code | ≥ 50% | `TODO` |
 | Max source length | ≤ 2000 chars | enforced by invariant |
+
+Indexing breakdown on the local corpus (6 cores): fused `prepare_corpus`
+(chunking + tokenization + term counts + per-file hashes) 6.8–8.3 s, BM25
+`build_from_counts` 1.85–1.90 s, and artifact save 6.2 s. The save overlaps
+`chunks.jsonl` and `bm25.json.gz` in a forked writer. Before this round the
+same pipeline took 96–104 s, dominated by 69–72 s of tokenization.
 
 ---
 
@@ -158,9 +166,11 @@ is at least **0.05**.
 - **`transformers` + `torch` instead of an external LLM SDK.** Qwen3-0.6B loads
   locally, works offline after the first download, and keeps the dependency
   graph auditable.
-- **Hand-written BM25.** A pure-Python inverted index gives full control over
-  tokenization, field weighting, persistence and incremental updates; the
-  corpus (~13k chunks) is small enough that this is fast.
+- **Hand-written BM25, NumPy scoring.** A pure-Python inverted index gives full
+  control over tokenization, field weighting, persistence and incremental
+  updates; NumPy turns each posting list into arrays so a query accumulates its
+  scores in one vector operation. The corpus is small enough that this is fast,
+  and the persisted format stays plain, inspectable JSON.
 - **Span-first chunks.** Every chunk stores its exact character range, so the
   generator always sees original text and the evaluator always receives valid
   offsets.
@@ -170,6 +180,13 @@ is at least **0.05**.
   IoU threshold absorbs the negligible off-by-one risk.
 - **Atomic index writes.** The index is written to a temporary directory and
   renamed, so an interrupted run never leaves a corrupt store.
+- **One pass over the corpus.** `prepare_corpus` reads, chunks, tokenizes,
+  counts terms and hashes each file inside a deterministic process pool, and
+  `BM25Index.build_from_counts` reuses those counts. This keeps full indexing
+  near 15 s without changing tokens, spans, rankings or the on-disk format.
+- **Gzip level 1, not level 6.** The BM25 artifact is written once and read
+  many times, so trading ~1 MB of disk for ~2.7 s less per build keeps the
+  indexing budget comfortable while remaining portable, inspectable JSON.
 - **`uv` as the single dependency manager.** `pyproject.toml` and `uv.lock`
   drive both the container image and the evaluator's host `uv sync`, so the
   environment is reproducible in either place. The `Makefile` always invokes
@@ -290,8 +307,9 @@ The image is CPU-only and does not bake in the corpus, the index or the model
 weights; the repository is bind-mounted at `/app` and the Hugging Face/uv
 caches are mounted at runtime. The corpus under `tools/` is therefore copied
 by `make setup-data` exactly as the evaluator expects, without bloating the
-image. `make serve` publishes port `8000` (override with `PORT=...`) and binds
-inside the container to `0.0.0.0` so the host can reach it.
+image. `make serve` publishes port `8000` on `127.0.0.1` (override with
+`PORT=...`; use `BIND=0.0.0.0` only when the API must be reachable from another
+machine) and binds inside the container to `0.0.0.0` so the host can reach it.
 
 ---
 
@@ -306,7 +324,7 @@ unchanged.
 | 2 | Hybrid retrieval | `search --method hybrid` | Reciprocal Rank Fusion of the lexical and semantic rankings (`k = 60`). |
 | 3 | Incremental indexing | `index --incremental` | Per-file hashes in the manifest; only changed files are re-chunked and re-scored. |
 | 4 | Caching | `--cache` | In-memory LRU plus a SQLite query cache; index manifest cached across runs. |
-| 5 | Local HTTP API | `make serve` | FastAPI endpoints `/search`, `/answer`, `/health` on `127.0.0.1:8000`. |
+| 5 | Local HTTP API | `make serve` / `make compose-up` | FastAPI endpoints `/search`, `/answer`, `/health` on `127.0.0.1:8000`. |
 
 ```bash
 make index INDEX_ARGS="--semantic"
@@ -315,6 +333,32 @@ make serve
 curl -s localhost:8000/search -H 'content-type: application/json' \
   -d '{"query": "How does prefix caching work?", "k": 5}'
 ```
+
+### Docker Compose (optional, bonus 5)
+
+`make serve` remains the canonical way to run the API. The optional
+`compose.yaml` adds a declarative healthcheck, restart policy, resource limits
+and a one-shot indexer service. It uses the same Dockerfile and image, so it
+does not introduce a second build path.
+
+```bash
+make compose-up        # start the API in the background
+make compose-logs      # follow its logs
+make compose-down      # stop and remove it
+
+make compose-index     # run the indexer through the one-shot service
+make compose-config    # validate and print the resolved configuration
+```
+
+The API is published on `127.0.0.1:${PORT:-8000}` by default. The service
+mounts `data/processed` read-only and keeps the Hugging Face and uv caches on
+the host. If `src/api.py` or the `serve` command is not implemented yet, the
+container exits with the same message as `make serve`.
+
+For a scaling demo, run the API without a fixed host port and put a reverse
+proxy in front of it, then use `docker compose up --scale api=2`. Remember that
+BM25 is CPU-bound and every replica loads its own copy of the index and model,
+so a single replica is usually faster on a laptop.
 
 ---
 
@@ -403,6 +447,7 @@ ground-truth datasets are used only for evaluation, never at query time.
 | [`docs/PLANNING.md`](docs/PLANNING.md) | Chapter-by-chapter plan, acceptance criteria, calendar and the plain-language indexing guide. |
 | [`docs/PROJECT_STATE.json`](docs/PROJECT_STATE.json) | Compact project state for resuming work. |
 | [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md) | Current state and the exact next implementation steps. |
+| [`docs/TUTORIAL_STEP8_9.md`](docs/TUTORIAL_STEP8_9.md) | Extended tutorial for the `Indexer` and the `index`/`stats`/`show_chunk` CLI commands: signatures, imports, return values and tests. |
 | [`docs/AGENTS.md`](docs/AGENTS.md) | Bootstrap rules for AI-assisted sessions. |
 
 ---

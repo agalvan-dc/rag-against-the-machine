@@ -1,0 +1,68 @@
+# `make serve` remains the canonical way to run the API: this file only adds
+# a declarative healthcheck, restart policy, resource limits and an indexer
+# one-shot service. It uses the same image as the Makefile, so the Dockerfile
+# stays the single source of truth.
+#
+# Start it with `make compose-up` (recommended) or:
+#   HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d api
+
+name: rag-against-the-machine
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        USER_UID: ${HOST_UID:-1000}
+        USER_GID: ${HOST_GID:-1000}
+    image: rag-against-the-machine:latest
+    command: uv run --no-sync --frozen python -m src serve --host 0.0.0.0 --port 8000
+    init: true
+    restart: unless-stopped
+    ports:
+      # Bind to loopback by default; override BIND or PORT explicitly if the
+      # API must be reachable from another machine.
+      - "${BIND:-127.0.0.1}:${PORT:-8000}:8000"
+    volumes:
+      - ./data/processed:/app/data/processed:ro
+      - ${HF_CACHE:-${HOME}/.cache/huggingface}:/cache/huggingface:z
+      - ${UV_CACHE:-${HOME}/.cache/uv}:/cache/uv:z
+    environment:
+      HF_HOME: /cache/huggingface
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Loading the index and Qwen3 can take a while on CPU.
+      start_period: 90s
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 6g
+
+  indexer:
+    profiles: ["tools"]
+    build:
+      context: .
+      args:
+        USER_UID: ${HOST_UID:-1000}
+        USER_GID: ${HOST_GID:-1000}
+    image: rag-against-the-machine:latest
+    command: uv run --no-sync --frozen python -m src index --max_chunk_size ${MAX_CHUNK_SIZE:-2000}
+    init: true
+    volumes:
+      - .:/app:z
+      - ${HF_CACHE:-${HOME}/.cache/huggingface}:/cache/huggingface:z
+      - ${UV_CACHE:-${HOME}/.cache/uv}:/cache/uv:z
+    environment:
+      HF_HOME: /cache/huggingface
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"

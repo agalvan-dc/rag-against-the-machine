@@ -255,6 +255,17 @@ def test_rebuild_replaces_previous_state() -> None:
     assert index.idf("adapter") == 0.0
 
 
+def test_rebuild_clears_cached_scoring_arrays() -> None:
+    """A search before ``build`` must not leave stale NumPy views behind."""
+    index = build_reference()
+    assert index.search(["adapter"], k=1)
+
+    index.build([["other"]])
+
+    assert index.search(["adapter"], k=1) == []
+    assert index.search(["other"], k=1)[0][0] == 0
+
+
 def test_custom_k1_and_b_change_the_scores() -> None:
     """The stored parameters are used by both scoring and search."""
     index = BM25Index(k1=1.2, b=0.5)

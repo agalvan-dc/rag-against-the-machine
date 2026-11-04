@@ -14,6 +14,7 @@ against ``max_chunk_size``. Used by ``src.indexing.indexer`` for ``.py`` files.
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -26,6 +27,9 @@ from src.utils.text import line_starts, pos_to_char
 
 _PACK_TARGET = 1200
 _FALLBACK_OVERLAP = 120
+
+_NON_WHITESPACE_RE = re.compile(r"\S")
+"""Find the first non-whitespace character with the regex engine."""
 
 
 @dataclass(frozen=True)
@@ -323,10 +327,8 @@ class PythonChunker(BaseChunker):
         stop = min(len(text), stop)
         if start >= stop:
             return stop
-        index = start
-        while index < stop and text[index].isspace():
-            index += 1
-        return index if index < stop else stop
+        match = _NON_WHITESPACE_RE.search(text, start, stop)
+        return match.start() if match is not None else stop
 
     @staticmethod
     def _node_span(

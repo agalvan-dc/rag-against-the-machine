@@ -316,3 +316,29 @@ def test_config_changes_with_stopwords_and_stemming() -> None:
     assert base["use_stemming"] is False
     assert base["min_stem_length"] == 6
     assert len(str(base["stopwords_sha256"])) == 64
+
+
+def test_repeated_tokenisation_hits_the_cache_without_changing_output() -> None:
+    """The per-token cache must be transparent to callers."""
+    text = "camelCase snake_case FP8 70B plain words"
+    tokenizer = Tokenizer()
+
+    first = tokenizer.tokenize(text)
+    second = tokenizer.tokenize(text)
+
+    assert first == second
+    assert first == Tokenizer().tokenize(text)
+
+
+def test_copy_preserves_rules_and_tokenisation() -> None:
+    """A copy is an independent tokenizer with the same configuration."""
+    original = Tokenizer(use_stemming=True, min_stem_length=4)
+    original.tokenize("configuration")
+
+    clone = original.copy()
+
+    assert clone is not original
+    assert clone.config() == original.config()
+    assert clone.tokenize("configuration") == original.tokenize(
+        "configuration"
+    )

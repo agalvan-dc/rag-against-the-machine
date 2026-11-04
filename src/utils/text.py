@@ -12,8 +12,12 @@ Used by: ``src.chunking``, ``src.indexing.tokenizer`` and
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Iterator, Sequence
+
+_NEWLINE_RE = re.compile("\n")
+"""Match line breaks with the C-level regex engine instead of a Python loop."""
 
 
 def line_starts(text: str) -> list[int]:
@@ -29,10 +33,7 @@ def line_starts(text: str) -> list[int]:
         Ascending character offsets, one per line.
     """
     starts = [0]
-    starts.extend(
-        index + 1 for index, character in enumerate(text)
-        if character == "\n"
-    )
+    starts.extend(match.end() for match in _NEWLINE_RE.finditer(text))
     return starts
 
 
@@ -76,6 +77,13 @@ def pos_to_char(
         return line_start
 
     line = text[line_start:line_end]
+    if line.isascii():
+        # UTF-8 byte columns and character columns are identical for ASCII,
+        # which is the common case for source files.
+        if byte_col >= len(line):
+            return line_end
+        return line_start + byte_col
+
     encoded = line.encode("utf-8")
     if byte_col >= len(encoded):
         return line_end
@@ -174,4 +182,8 @@ def normalize_unicode(text: str) -> str:
     Returns:
         The NFKC-normalised text, which may have a different length.
     """
+    if text.isascii():
+        # NFKC is the identity for ASCII, and this check is much cheaper than
+        # normalising every token of every chunk.
+        return text
     return unicodedata.normalize("NFKC", text)

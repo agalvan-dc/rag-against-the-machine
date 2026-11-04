@@ -17,91 +17,20 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from src.chunking import (
-    MAX_CHUNK_SIZE,
-    BaseChunker,
-    Chunk,
-    MarkdownChunker,
-    PythonChunker,
-    TextChunker,
-)
+from src.chunking import MAX_CHUNK_SIZE, Chunk
+from src.indexing.corpus import chunker_for_path, collect_chunks
 from src.indexing.lexical import BM25Index
 from src.indexing.tokenizer import Tokenizer
-from src.indexing.walker import CorpusWalker
-from src.utils.io import read_text
 
-_MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
-"""Extensions handled by the Markdown chunker instead of the text fallback."""
-
-
-def chunker_for_path(
-    path: str | Path,
-    *,
-    max_chunk_size: int = MAX_CHUNK_SIZE,
-) -> BaseChunker:
-    """Return the chunker that the indexer would use for ``path``.
-
-    Args:
-        path: Corpus file name or logical path.
-        max_chunk_size: Maximum characters per emitted chunk.
-
-    Returns:
-        :class:`PythonChunker` for ``.py``, :class:`MarkdownChunker` for
-        Markdown and :class:`TextChunker` for everything else.
-    """
-    suffix = Path(path).suffix.lower()
-    if suffix == ".py":
-        return PythonChunker(max_chunk_size=max_chunk_size)
-    if suffix in _MARKDOWN_SUFFIXES:
-        return MarkdownChunker(max_chunk_size=max_chunk_size)
-    return TextChunker(max_chunk_size=max_chunk_size)
-
-
-def collect_chunks(
-    path: str | Path,
-    *,
-    max_chunk_size: int = MAX_CHUNK_SIZE,
-    max_files: int | None = None,
-) -> list[Chunk]:
-    """Chunk one file or every indexable file under a directory.
-
-    Args:
-        path: File or corpus directory to inspect.
-        max_chunk_size: Maximum characters per emitted chunk.
-        max_files: Optional limit on the number of directory files read. It is
-            ignored for a single file.
-
-    Returns:
-        Chunks in deterministic file and source order.
-
-    Raises:
-        FileNotFoundError: If ``path`` does not exist.
-        NotADirectoryError: If a directory was expected but not found.
-        ValueError: If a directory contains no indexable files.
-    """
-    target = Path(path).expanduser()
-    if not target.exists():
-        raise FileNotFoundError(f"Path does not exist: '{target}'.")
-
-    if target.is_file():
-        text = read_text(target)
-        chunker = chunker_for_path(target, max_chunk_size=max_chunk_size)
-        return chunker.chunk(text, file_path=target.as_posix())
-
-    walker = CorpusWalker(target)
-    chunks: list[Chunk] = []
-    for index, corpus_file in enumerate(walker.walk()):
-        if max_files is not None and index >= max_files:
-            break
-        text = read_text(corpus_file.absolute_path)
-        chunker = chunker_for_path(
-            corpus_file.logical_path,
-            max_chunk_size=max_chunk_size,
-        )
-        chunks.extend(
-            chunker.chunk(text, file_path=corpus_file.logical_path)
-        )
-    return chunks
+__all__ = [
+    "build_preview_report",
+    "chunker_for_path",
+    "collect_chunks",
+    "format_chunk_report",
+    "format_index_summary",
+    "format_query_report",
+    "preview_text",
+]
 
 
 def preview_text(text: str, *, width: int = 72) -> str:

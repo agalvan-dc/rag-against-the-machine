@@ -367,13 +367,13 @@ Es el “buscador” matemático. Para cada palabra guarda en qué trozos aparec
 
 Debe guardar los parámetros `k1` y `b` para que el índice se pueda cargar y usar exactamente igual que cuando se construyó. No se usa una librería externa de BM25: se implementa aquí para controlar el tokenizer, los pesos y la persistencia.
 
-**Por qué:** es el corazón del mandatory. El subject exige TF-IDF o BM25 implementado por nosotros.
+**Por qué:** es el corazón del mandatory. El subject exige TF-IDF o BM25 implementado por nosotros. El scoring de `search` se vectoriza con NumPy para acumular todos los postings de un término en un array, sin cambiar el formato persistido ni los scores.
 
 **Cómo saber que está bien:** `tests/test_bm25.py` compara las puntuaciones con un cálculo hecho a mano sobre un corpus diminuto.
 
 #### Paso 7 — Crear la clase `IndexStore`
 
-**Archivo:** `src/indexing/store.py`. **Estado:** terminado y en verde.
+**Archivo:** `src/indexing/store.py`. **Estado:** terminado y en verde. La implementación se reparte en `constants.py`, `validation.py`, `hashing.py`, `artifacts.py` y `manifest.py`; `store.py` conserva la API pública y el swap atómico. Ningún módulo supera las 500 líneas.
 
 Se encarga de guardar y cargar el índice:
 
@@ -385,7 +385,7 @@ Debe escribir primero en un directorio temporal y luego intercambiarlo con su si
 
 **Por qué:** sin un guardado fiable no se puede separar “indexar” de “buscar”, y el evaluador espera que el índice se cree una vez y se reutilice.
 
-**Decisión de formato (D015):** se midieron JSON plano, JSON gzip y pickle sobre el corpus local (26.944 chunks, índice BM25 de 20,27 MB en JSON plano). Gzip nivel 6 ocupa 5,50 MB, tarda 0,60 s en comprimir y se descomprime en ~0,05 s; nivel 9 solo ahorra 0,05 MB pero tarda 2,97 s. Pickle ocupa 17,19 MB y no aporta velocidad de carga frente a gzip. Se elige `bm25.json.gz` con nivel 6 por equilibrio tamaño/velocidad, portabilidad y seguridad.
+**Decisión de formato (D015):** se midieron JSON plano, JSON gzip y pickle sobre el corpus local (26.944 chunks, índice BM25 de 20,27 MB en JSON plano). Gzip nivel 1 ocupa 6,84 MB y tarda 1,12 s; nivel 6 ocupa 5,77 MB y tarda 3,86 s; nivel 9 ocupa 5,72 MB y tarda 20,46 s. Pickle ocupa 17,19 MB y no aporta velocidad de carga frente a gzip. Se elige `bm25.json.gz` con nivel 1: el índice se escribe una vez y se lee muchas, así que ahorrar ~2,7 s en cada guardado importa más que ~1 MB de disco, y sigue siendo portable y auditable.
 
 **Decisión de fingerprint (D016):** SHA-256 sobre un JSON canónico con los hashes de contenido por archivo ordenados más `format_version`, `chunker_version`, `max_chunk_size`, `k1`, `b` y la configuración del tokenizer (versión, digest de stopwords y opciones de stemming). No incluye `created_at`: reindexar el mismo corpus con la misma configuración produce el mismo fingerprint, lo que lo hace válido como clave de caché, base del indexado incremental y dato de `/health`.
 
@@ -393,11 +393,25 @@ Debe escribir primero en un directorio temporal y luego intercambiarlo con su si
 
 #### Paso 8 — Crear la clase `Indexer`
 
+> **Tutorial extendido:** firmas, imports, contratos, tests y errores en
+> [`TUTORIAL_STEP8_9.md`](TUTORIAL_STEP8_9.md).
+
 **Archivo:** `src/indexing/indexer.py`.
 
-Es el director del proceso. No hace el trabajo fino: llama al walker, elige el chunker correcto para cada archivo, pide al tokenizer las palabras, construye el `BM25Index` y lo entrega al `IndexStore`. Muestra barras de progreso con `tqdm` y al final imprime cuántos archivos, cuántos trozos y cuánto tiempo ha tardado.
+Es el director del proceso. No hace el trabajo fino: pide a `prepare_corpus` los chunks, los conteos de términos y las huellas de cada archivo; construye el `BM25Index` con `build_from_counts` y lo entrega al `IndexStore`. Muestra barras de progreso con `tqdm` y al final imprime cuántos archivos, cuántos trozos y cuánto tiempo ha tardado.
 
-**Por qué:** tener un solo director evita que la CLI se llene de lógica y permite probar el proceso completo con un corpus pequeño.
+**Por qué:** tener un solo director evita que la CLI se llene de lógica y permite probar el proceso completo con un corpus pequeño. El pipeline medido de extremo a extremo tarda **~15 s** en el corpus completo (26.944 chunks), muy por debajo del límite obligatorio de 5 minutos.
+
+**Cómo implementarlo, paso a paso y sin tecnicismos:**
+
+1. **Recibir la petición.** `Indexer(corpus_dir, index_dir, max_chunk_size=2000, workers=None)` guarda de dónde leer y dónde escribir. Valida que `max_chunk_size` esté entre 1 y 2000; si no, lanza un error claro antes de tocar nada.
+2. **Preparar las reglas.** Crea un `Tokenizer` con la configuración por defecto. Ese mismo tokenizer se usará al buscar, y su configuración entra en el fingerprint del índice.
+3. **Leer y cortar el corpus una sola vez.** Llama a `prepare_corpus(corpus_dir, tokenizer, max_chunk_size=..., workers=...)`. Devuelve tres cosas alineadas: la lista de trozos, la frecuencia de términos de cada trozo y el hash de cada archivo. Los trozos salen siempre en el mismo orden, así que el índice es determinista.
+4. **Construir el buscador.** Crea `BM25Index()` y llama a `build_from_counts(prepared.term_counts)`. No hace falta volver a tokenizar: los conteos ya vienen de la etapa anterior.
+5. **Guardar la generación.** Llama a `IndexStore(index_dir).save(chunks=prepared.chunks, bm25=bm25, files=prepared.files, tokenizer_config=tokenizer.config())`. El guardado es atómico: si algo falla, el índice anterior sigue intacto.
+6. **Informar.** Devuelve un resumen con `n_files`, `n_chunks`, `elapsed_seconds` y el `manifest` para que la CLI lo imprima. No imprimir dentro del `Indexer` salvo los mensajes de progreso: así se puede probar sin capturar stdout.
+7. **Fallar bien.** Si el corpus no existe, está vacío o no contiene archivos indexables, lanza `FileNotFoundError` o `ValueError` con una instrucción accionable. Nunca dejes un índice a medias ni un traceback sin contexto.
+8. **Probar con un corpus diminuto.** En `tests/test_indexer.py`, crea dos o tres archivos temporales, indexa, carga con `IndexStore.load()` y comprueba que los spans, los chunks y el ranking de una query coinciden con los esperados. Añade un caso de corpus vacío y otro de `max_chunk_size` inválido.
 
 #### Paso 9 — Conectar la línea de comandos
 
@@ -431,7 +445,7 @@ Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar
 | 6 | Chunker de texto | `src/chunking/text_chunker.py` | `tests/test_text_chunker.py` |
 | 7 | Tokenizer | `src/indexing/tokenizer.py` | `tests/test_tokenizer.py` |
 | 8 | BM25 | `src/indexing/lexical.py` | `tests/test_bm25.py` |
-| 9 | Guardado y carga | `src/indexing/store.py` | `tests/test_store.py` |
+| 9 | Guardado y carga | `src/indexing/store.py` + `manifest.py`, `artifacts.py` | `tests/test_store.py` |
 | 10 | Director del proceso | `src/indexing/indexer.py` | `tests/test_indexer.py` |
 | 11 | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | `make index` y `make stats` |
 | 12 | Inspección y vista previa | `src/indexing/inspection.py` | `tests/test_inspect.py` |
@@ -612,8 +626,8 @@ class Tokenizer:
   - Precalcular IDF.
   - Guardar `k1`, `b`, `fingerprint`.
 - **Aceptación:** índice construido sobre fixtures; scores BM25 correctos vs cálculo manual.
-- **Implementado:** `BM25Index` en `src/indexing/lexical.py`, exportado desde `src.indexing`; `k1`/`b` viven en la instancia y se serializan con `to_dict`/`from_dict` para que el manifest los persista en el paso 1.12.
-- **Test:** `tests/test_bm25.py` (60 casos).
+- **Implementado:** `BM25Index` en `src/indexing/lexical.py`, exportado desde `src.indexing`; `k1`/`b` viven en la instancia y se serializan con `to_dict`/`from_dict` para que el manifest los persista en el paso 1.12. `search` usa NumPy: cachea cada posting list como arrays de índices y frecuencias, acumula los scores en un `ndarray` float64 y ordena con `np.lexsort` (score descendente, índice ascendente). `score()` conserva el camino escalar para depuración. Benchmark local con 199 preguntas: 28,4 s → 1,9 s (14,8x), rankings idénticos.
+- **Test:** `tests/test_bm25.py` (61 casos).
 - **Estimación:** 1.5 h.
 
 ### 1.12 Persistencia y manifest
@@ -626,7 +640,7 @@ class Tokenizer:
   - Carga con validación de versión, tamaños, checksums, `n_chunks`, fingerprint y parámetros BM25.
 - **Aceptación:** guardar/cargar reproduce el mismo índice; un manifest corrupto da error claro.
 - **Test:** `tests/test_store.py` (35 casos).
-- **Implementado:** `IndexStore`, `IndexManifest`, `ArtifactInfo`, `FileFingerprint`, `LoadedIndex`, `hash_file`, `fingerprint_file` y `compute_fingerprint` en `src/indexing/store.py`, exportados desde `src.indexing`. `atomic_write_bytes` añadido a `src/utils/io.py` para escribir el gzip de forma atómica. `Tokenizer.config()` y `TOKENIZER_VERSION` añadidos para que el fingerprint cubra los cambios de tokenización.
+- **Implementado:** `IndexStore`, `IndexManifest`, `ArtifactInfo`, `FileFingerprint`, `LoadedIndex`, `hash_file`, `fingerprint_file` y `compute_fingerprint`, exportados desde `src.indexing`. La lógica vive en `src/indexing/store.py` (IndexStore y swap atómico), `manifest.py` (manifest, fingerprints y hashes), `artifacts.py` (filas de chunks, JSON canónico y gzip), `validation.py` (validadores), `hashing.py` (SHA-256) y `constants.py` (versiones y nombres). `atomic_write_bytes` añadido a `src/utils/io.py` para escribir el gzip de forma atómica. `Tokenizer.config()` y `TOKENIZER_VERSION` añadidos para que el fingerprint cubra los cambios de tokenización.
 - **Estimación:** 2 h.
 
 ### 1.13 CLI `index`
@@ -650,7 +664,7 @@ class Tokenizer:
   - Perfilar con cProfile.
   - Optimizar el cuello.
   - Registrar tiempos en `PROJECT_STATE.json`.
-- **Aceptación:** < 300 s; ideal < 90 s sin embeddings.
+- **Aceptación:** < 300 s; objetivo interno ~15 s sin embeddings.
 - **Test:** 3 ejecuciones y media.
 - **Estimación:** 1.5 h.
 
@@ -678,7 +692,7 @@ class Tokenizer:
 ### Criterio de salida de Fase 1
 
 - [ ] Índice real generado en `data/processed/`.
-- [ ] `< 5 min`, ideal `< 90 s`.
+- [ ] `< 5 min`, objetivo interno `~15 s`.
 - [ ] Todos los chunks ≤ 2000 y spans válidos.
 - [ ] Chunkers Python y Markdown distintos y testeados.
 - [ ] `index` maneja corpus vacío, `max_chunk_size` inválido y directorio inexistente sin traceback.
@@ -1693,6 +1707,8 @@ class Tokenizer:
 - **Estimación:** 30 min.
 
 ### 10.5 Bonus 5 — Local HTTP API
+
+**Camino canónico:** `make serve` sobre el `Dockerfile` y el `Makefile` existentes. **Capa opcional:** `compose.yaml` con healthcheck, `restart`, límites de CPU/RAM, montaje read-only del índice y un servicio `indexer` one-shot bajo el perfil `tools`. Compose no sustituye a Docker ni es un requisito del subject; se usa para la demo del bonus y para enseñar una topología más cercana a producción. Ver `make compose-up`, `make compose-down`, `make compose-logs`, `make compose-index` y `make compose-config`.
 
 #### 10.5.1 App y lifespan
 

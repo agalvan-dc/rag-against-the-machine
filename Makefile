@@ -1,15 +1,12 @@
 # ============================================================================ #
-#  RAG against the machine - container-only Makefile                          #
+#  RAG against the machine - container-only Makefile                           #
 #                                                                              #
 #  Every target runs inside Docker. Nothing is executed with a host Python,    #
 #  uv, flake8, mypy or pytest: the host only needs `make` and `docker`.        #
 #                                                                              #
 #  The official evaluator still runs `uv sync` / `uv run` directly on the      #
-#  host, so pyproject.toml and uv.lock remain the source of truth. This         #
-#  Makefile simply wraps those commands in a reproducible CPU-only image.       #
-#                                                                              #
-#  Mandatory rules (Chapter V.2): install, run, debug, clean, lint,            #
-#  lint-strict. Everything else is a convenience target.                       #
+#  host, so pyproject.toml and uv.lock remain the source of truth. This        #
+#  Makefile simply wraps those commands in a reproducible CPU-only image.      #
 # ============================================================================ #
 
 SHELL := /bin/bash
@@ -62,6 +59,7 @@ DATASET        ?= data/datasets/UnansweredQuestions/dataset_docs_public.json
 SR             ?= data/output/search_results/$(SCOPE)/dataset_docs_public.json
 GT             ?= data/datasets/AnsweredQuestions/dataset_docs_public.json
 PORT           ?= 8000
+BIND           ?= 127.0.0.1
 
 ARGS           ?=
 INDEX_ARGS     ?=
@@ -76,7 +74,6 @@ MYPY_FLAGS = --warn-return-any \
 	--disallow-untyped-defs \
 	--check-untyped-defs
 
-.PHONY: help
 help: ## Show this help
 	@echo "RAG against the machine (container-only)"
 	@echo ""
@@ -99,7 +96,6 @@ help: ## Show this help
 # --------------------------------------------------------------------------- #
 #  Image lifecycle                                                             #
 # --------------------------------------------------------------------------- #
-.PHONY: docker-build
 docker-build: ## Build (or rebuild) the CPU Docker image
 	@mkdir -p "$(HF_CACHE)" "$(UV_CACHE)"
 	DOCKER_BUILDKIT=1 $(DOCKER) build \
@@ -108,36 +104,29 @@ docker-build: ## Build (or rebuild) the CPU Docker image
 		--build-arg USER_GID=$(HOST_GID) \
 		-t "$(IMAGE)" .
 
-.PHONY: image
 image: ## Internal: build the image only if it is missing
 	@$(DOCKER) image inspect "$(IMAGE)" >/dev/null 2>&1 \
 		|| $(MAKE) --no-print-directory docker-build
 
-.PHONY: docker-clean
 docker-clean: ## Remove the project container and image
 	-@$(DOCKER) rm -f "$(CONTAINER)" >/dev/null 2>&1 || true
 	-@$(DOCKER) rmi -f "$(IMAGE)" >/dev/null 2>&1 || true
 
-.PHONY: rebuild
 rebuild: docker-clean docker-build ## Remove the image and build it again
 
 # --------------------------------------------------------------------------- #
 #  Mandatory rules (Chapter V.2)                                               #
 # --------------------------------------------------------------------------- #
-.PHONY: install
 install: docker-build ## Build the image and install deps with uv inside it
 	@echo "Dependencies installed in $(IMAGE)."
 	@echo "Next: make setup-data"
 
-.PHONY: run
 run: image ## Run the CLI in Docker: make run ARGS="search \"LoRA\" --k 5"
 	$(DOCKER_RUN) $(APP) $(ARGS)
 
-.PHONY: debug
 debug: image ## Run the CLI under pdb in Docker: make debug ARGS="search ..."
 	$(DOCKER_RUN_TTY) uv run --no-sync --frozen python -m pdb -m src $(ARGS)
 
-.PHONY: clean
 clean: image ## Remove caches and temporary artifacts (inside the container)
 	$(DOCKER_RUN) bash -c 'set -euo pipefail; \
 		find . -type d -name "__pycache__" -prune -exec rm -rf {} + 2>/dev/null || true; \
@@ -146,23 +135,19 @@ clean: image ## Remove caches and temporary artifacts (inside the container)
 			build dist ./*.egg-info 2>/dev/null || true'
 	@echo "Caches cleaned."
 
-.PHONY: lint
 lint: image ## flake8 + mypy with the mandatory flags (in Docker)
 	$(DOCKER_RUN) bash -c 'flake8 src tests && mypy src tests $(MYPY_FLAGS)'
 
-.PHONY: lint-strict
 lint-strict: image ## flake8 + mypy --strict (in Docker)
 	$(DOCKER_RUN) bash -c 'flake8 src tests && mypy src tests --strict'
 
 # --------------------------------------------------------------------------- #
 #  Lock / data / models                                                        #
 # --------------------------------------------------------------------------- #
-.PHONY: lock
 lock: image ## Regenerate uv.lock inside the container
 	$(DOCKER_RUN) uv lock
 	@echo "uv.lock updated. Run 'make rebuild' to refresh the image."
 
-.PHONY: setup-data
 setup-data: image ## Populate data/ from tools/ (idempotent, in Docker)
 	$(DOCKER_RUN) bash -c 'set -euo pipefail; \
 		mkdir -p data/raw \
@@ -187,7 +172,6 @@ setup-data: image ## Populate data/ from tools/ (idempotent, in Docker)
 	@echo "  corpus:   data/raw/vllm-0.10.1"
 	@echo "  datasets: data/datasets/{Answered,Unanswered}Questions"
 
-.PHONY: model-warmup
 model-warmup: image ## Download/cache Qwen3-0.6B and MiniLM into HF_CACHE
 	$(DOCKER_RUN) python -c "from transformers import AutoTokenizer, AutoModelForCausalLM; \
 AutoTokenizer.from_pretrained('Qwen/Qwen3-0.6B'); \
@@ -199,74 +183,62 @@ print('Models cached in /cache/huggingface')"
 # --------------------------------------------------------------------------- #
 #  Index / search / answer / evaluate                                          #
 # --------------------------------------------------------------------------- #
-.PHONY: index
 index: image ## Build the index: make index MAX_CHUNK_SIZE=1200 [INDEX_ARGS=--incremental]
 	$(DOCKER_RUN) $(APP) index \
 		--max_chunk_size $(MAX_CHUNK_SIZE) $(INDEX_ARGS)
 
-.PHONY: stats
 stats: image ## Inspect the index: files, chunks, avgdl, BM25 parameters
 	$(DOCKER_RUN) $(APP) stats $(STATS_ARGS)
 
-.PHONY: show-chunk
 show-chunk: image ## Show a chunk: make show-chunk CHUNK_ARGS="--chunk_id ID"
 	$(DOCKER_RUN) $(APP) show_chunk $(CHUNK_ARGS)
 
-.PHONY: inspect-chunks
 inspect-chunks: image ## Preview chunking/BM25: make inspect-chunks CHUNK_ARGS="--path FILE --query Q"
 	$(DOCKER_RUN) $(APP) inspect_chunks $(CHUNK_ARGS)
 
-.PHONY: search
 search: image ## Single query: make search Q="..." K=5
 	@if [ -z "$(strip $(Q))" ]; then \
 		echo "usage: make search Q='your question' [K=5]" >&2; exit 2; \
 	fi
 	$(DOCKER_RUN) $(APP) search "$(Q)" --k $(K) $(SEARCH_ARGS)
 
-.PHONY: search-dataset
 search-dataset: image ## Batch search: make search-dataset DATASET=... K=10 SCOPE=...
 	$(DOCKER_RUN) $(APP) search_dataset \
 		--dataset_path "$(DATASET)" \
 		--k $(K) \
 		--save_directory "data/output/search_results/$(SCOPE)"
 
-.PHONY: search-docs
 search-docs: image ## Search the public docs dataset
 	$(MAKE) --no-print-directory search-dataset \
 		DATASET=data/datasets/UnansweredQuestions/dataset_docs_public.json \
 		SCOPE=UnansweredQuestions
 
-.PHONY: search-code
 search-code: image ## Search the public code dataset
 	$(MAKE) --no-print-directory search-dataset \
 		DATASET=data/datasets/UnansweredQuestions/dataset_code_public.json \
 		SCOPE=UnansweredQuestions
 
-.PHONY: answer
 answer: image ## Single answer: make answer Q="..." K=5
 	@if [ -z "$(strip $(Q))" ]; then \
 		echo "usage: make answer Q='your question' [K=5]" >&2; exit 2; \
 	fi
 	$(DOCKER_RUN) $(APP) answer "$(Q)" --k $(K)
 
-.PHONY: answer-dataset
 answer-dataset: image ## Generate answers: make answer-dataset SR=... SCOPE=...
 	$(DOCKER_RUN) $(APP) answer_dataset \
 		--student_search_results_path "$(SR)" \
 		--save_directory "data/output/search_results_and_answer/$(SCOPE)"
 
-.PHONY: evaluate
 evaluate: image ## Local recall@k: make evaluate SR=... GT=...
 	$(DOCKER_RUN) $(APP) evaluate \
 		--student_search_results_path "$(SR)" \
 		--dataset_path "$(GT)" \
 		--k $(K)
 
-.PHONY: serve
-serve: image ## Bonus 5: local HTTP API on PORT (0.0.0.0 inside Docker)
+serve: image ## Bonus 5: local HTTP API on BIND:PORT (loopback by default)
 	$(DOCKER) run --rm --init \
 		--name "$(CONTAINER)" \
-		-p "$(PORT):8000" \
+		-p "$(BIND):$(PORT):8000" \
 		-e PYTHONDONTWRITEBYTECODE=1 \
 		-e PYTHONUNBUFFERED=1 \
 		-e HF_HOME=/cache/huggingface \
@@ -279,11 +251,35 @@ serve: image ## Bonus 5: local HTTP API on PORT (0.0.0.0 inside Docker)
 		$(IMAGE) \
 		$(APP) serve --host 0.0.0.0 --port 8000
 
-.PHONY: stop
 stop: ## Stop the local HTTP API container
 	-@$(DOCKER) rm -f "$(CONTAINER)" >/dev/null 2>&1 || true
 
-.PHONY: pipeline
+# --------------------------------------------------------------------------- #
+#  Docker Compose (optional, bonus 5)                                          #
+# --------------------------------------------------------------------------- #
+compose-up: image ## Start the HTTP API with Compose (loopback by default)
+	@mkdir -p data/processed "$(HF_CACHE)" "$(UV_CACHE)"
+	HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
+		HF_CACHE="$(HF_CACHE)" UV_CACHE="$(UV_CACHE)" \
+		BIND="$(BIND)" PORT="$(PORT)" \
+		$(DOCKER) compose up -d api
+
+compose-down: ## Stop and remove the Compose services
+	$(DOCKER) compose down
+
+compose-logs: ## Follow the Compose API logs
+	$(DOCKER) compose logs -f api
+
+compose-index: image ## Build the index through the Compose one-shot service
+	@mkdir -p data/processed "$(HF_CACHE)" "$(UV_CACHE)"
+	HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
+		HF_CACHE="$(HF_CACHE)" UV_CACHE="$(UV_CACHE)" \
+		MAX_CHUNK_SIZE="$(MAX_CHUNK_SIZE)" \
+		$(DOCKER) compose --profile tools run --rm indexer
+
+compose-config: ## Validate and print the resolved Compose configuration
+	$(DOCKER) compose --profile tools config
+
 pipeline: image ## setup-data + index + search both public datasets
 	$(MAKE) --no-print-directory setup-data
 	$(MAKE) --no-print-directory index
@@ -295,15 +291,12 @@ pipeline: image ## setup-data + index + search both public datasets
 # --------------------------------------------------------------------------- #
 #  Tests                                                                       #
 # --------------------------------------------------------------------------- #
-.PHONY: test
 test: image ## Run the full test suite in Docker
 	$(DOCKER_RUN) uv run --no-sync --frozen pytest
 
-.PHONY: test-fast
 test-fast: image ## Run tests except slow ones in Docker
 	$(DOCKER_RUN) uv run --no-sync --frozen pytest -m "not slow"
 
-.PHONY: test-index
 test-index: image ## Run only the Phase 1 (chunking + indexing) tests
 	$(DOCKER_RUN) bash -c 'pytest \
 		tests/test_offsets.py \
@@ -315,20 +308,19 @@ test-index: image ## Run only the Phase 1 (chunking + indexing) tests
 		tests/test_text_chunker.py \
 		tests/test_tokenizer.py \
 		tests/test_bm25.py \
+		tests/test_corpus.py \
 		tests/test_store.py \
 		tests/test_indexer.py; \
 		rc=$$?; if [ $$rc -eq 5 ]; then \
 			echo "No Phase 1 tests implemented yet."; exit 0; \
 		fi; exit $$rc'
 
-.PHONY: test-bonus
 test-bonus: image ## Run only the bonus tests (pytest marker: bonus)
 	$(DOCKER_RUN) bash -c 'pytest -m bonus; \
 		rc=$$?; if [ $$rc -eq 5 ]; then \
 			echo "No bonus tests implemented yet."; exit 0; \
 		fi; exit $$rc'
 
-.PHONY: coverage
 coverage: image ## Run tests with coverage in Docker
 	$(DOCKER_RUN) uv run --no-sync --frozen pytest --cov=src \
 		--cov-report=term-missing
@@ -336,13 +328,11 @@ coverage: image ## Run tests with coverage in Docker
 # --------------------------------------------------------------------------- #
 #  Interactive helpers                                                         #
 # --------------------------------------------------------------------------- #
-.PHONY: shell
 shell: image ## Open a bash shell inside the container
 	@mkdir -p "$(HF_CACHE)" "$(UV_CACHE)"
 	$(DOCKER) run -it $(DOCKER_RUN_FLAGS) --entrypoint /bin/bash $(IMAGE)
 
 # Compatibility aliases kept for the README and muscle memory.
-.PHONY: docker-run docker-debug docker-shell docker-lint docker-test
 docker-run: run ## Alias for run
 docker-debug: debug ## Alias for debug
 docker-shell: shell ## Alias for shell
@@ -352,7 +342,6 @@ docker-test: test ## Alias for test
 # --------------------------------------------------------------------------- #
 #  Destructive cleanup                                                        #
 # --------------------------------------------------------------------------- #
-.PHONY: fclean
 fclean: image ## clean + remove index, outputs and the Docker image
 	$(DOCKER_RUN) bash -c 'set -euo pipefail; \
 		find . -type d -name "__pycache__" -prune -exec rm -rf {} + 2>/dev/null || true; \
@@ -363,3 +352,13 @@ fclean: image ## clean + remove index, outputs and the Docker image
 	@echo "Caches, index, outputs and image removed."
 	@echo "data/raw and data/datasets were kept on purpose."
 	@echo "Remove $(HF_CACHE) manually only if you want to re-download models."
+
+.PHONY: help docker-build image docker-clean rebuild install run debug clean \
+	lint lint-strict lock setup-data model-warmup index stats show-chunk \
+	inspect-chunks search search-dataset search-docs search-code answer \
+	answer-dataset evaluate serve stop pipeline compose-up compose-down \
+	compose-logs compose-index compose-config test test-fast test-index \
+	test-bonus coverage shell docker-run docker-debug docker-shell \
+	docker-lint docker-test fclean
+
+
