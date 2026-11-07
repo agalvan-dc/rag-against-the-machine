@@ -307,6 +307,9 @@ pipeline: image ## setup-data + index + search both public datasets
 test: image ## Run the full test suite in Docker
 	$(DOCKER_RUN) uv run --no-sync --frozen pytest
 
+test-live: image ## Run the full suite with live progress: make test-live ARGS="-k bm25"
+	$(DOCKER_RUN_TTY) python tests/run_tests.py --engine local --color always $(ARGS)
+
 test-fast: image ## Run tests except slow ones in Docker
 	$(DOCKER_RUN) uv run --no-sync --frozen pytest -m "not slow"
 
@@ -339,7 +342,7 @@ coverage: image ## Run tests with coverage in Docker
 		--cov-report=term-missing
 
 # --------------------------------------------------------------------------- #
-#  Interactive helpers                                                         #
+#  Interactive helpers                                                        #
 # --------------------------------------------------------------------------- #
 shell: image ## Open a bash shell inside the container
 	@mkdir -p "$(HF_CACHE)" "$(UV_CACHE)"
@@ -370,8 +373,7 @@ fclean: image ## clean + remove index, outputs and the Docker image
 	lint lint-strict lock setup-data model-warmup index stats show-chunk \
 	inspect-chunks search search-dataset search-docs search-code answer \
 	answer-dataset evaluate serve stop pipeline compose-up compose-down \
-	compose-logs compose-index compose-config test test-fast test-index \
+	compose-logs compose-index compose-config test test-live test-fast test-index \
 	test-bonus coverage shell docker-run docker-debug docker-shell \
 	docker-lint docker-test fclean
-
 
