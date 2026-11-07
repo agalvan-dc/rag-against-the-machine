@@ -79,9 +79,9 @@ class Tokenizer:
     """
 
     DEFAULT_STOPWORDS: ClassVar[frozenset[str]] = frozenset({
-        "a","about", "above", "after", "again", "against",
+        "a", "about", "above", "after", "again", "against",
         "am", "an", "and", "are", "as", "at", "be",
-        "because", "been", "before","being", "below", "between",
+        "because", "been", "before", "being", "below", "between",
         "both", "but", "by", "can", "could", "did", "do", "does",
         "doing", "down", "during", "each", "few", "for", "from",
         "further", "had", "has", "have", "having", "he", "her",

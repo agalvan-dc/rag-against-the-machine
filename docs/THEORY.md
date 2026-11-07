@@ -2303,6 +2303,8 @@ Indexación medida en el corpus local (2.655 archivos indexables, 26.944 chunks,
 | Guardar `chunks.jsonl` + `bm25.json.gz` | 16,9 s | 6,2 s |
 | **Total** | **96–104 s** | **~15–16 s** |
 
+La ejecución real de cierre sobre `data/raw/vllm-0.10.1` escribió 26.948 chunks de 2.777 archivos (73.754 términos, 3.764.617 tokens) en **2,31 s** con caché de disco caliente, hasta 8 workers y la imagen Docker canónica (Python 3.12). En Python 3.10 el mismo corpus produce 26.944 chunks / 73.756 términos / 3.764.610 tokens por cambios en `tokenize()`, con el mismo fingerprint. La tabla conserva el desglose medido antes, más representativo de una máquina fría.
+
 La lectura, el parseo y la tokenización se reparten entre procesos; cada worker devuelve chunks, conteos y fingerprint del archivo, así que el padre no vuelve a leer el corpus. El guardado solapa la escritura de chunks con la compresión de BM25 en un proceso hijo.
 
 Con embeddings activos se añaden 60–180 s y el presupuesto sube a ~240 s; por eso el bonus es opt-in.

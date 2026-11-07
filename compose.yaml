@@ -5,6 +5,10 @@
 #
 # Start it with `make compose-up` (recommended) or:
 #   HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d api
+#
+# With rootless Docker use HOST_UID=0 HOST_GID=0 instead: container root maps to
+# the host developer and arbitrary host UIDs cannot be mapped. `make compose-up`
+# and `make compose-index` choose the right values automatically.
 
 name: rag-against-the-machine
 

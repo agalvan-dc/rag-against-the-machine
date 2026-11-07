@@ -7,11 +7,13 @@ A Retrieval-Augmented Generation (RAG) system that indexes the
 exact passages that answer a question, and generates a grounded answer with
 `Qwen/Qwen3-0.6B` on CPU only.
 
-> **Status:** Phase 0 (environment, Docker, data layout and scaffolding) is
-> complete. Phase 1 (indexing) is the current milestone. Sections marked with
-> `TODO` are filled in as the corresponding milestone in
-> [`docs/PLANNING.md`](docs/PLANNING.md) is validated; the next concrete steps
-> are in [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md).
+> **Status:** Phase 0 (environment, Docker, data layout and scaffolding) and
+> Phase 1 (indexing) are complete. `make index` builds `data/processed/` in a
+> few seconds, and `make stats` / `make show-chunk` inspect the persisted
+> generation. Phase 2 (retrieval, generation and evaluation) is the next
+> milestone. Sections marked with `TODO` are filled in as the corresponding
+> milestone in [`docs/PLANNING.md`](docs/PLANNING.md) is validated; the next
+> concrete steps are in [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md).
 
 ---
 
@@ -146,18 +148,24 @@ recall@5 ≥ 80% (docs) and ≥ 50% (code).
 
 | Metric | Target | Measured |
 | --- | --- | --- |
-| Indexing time (2,655 indexable files / 26,944 chunks) | ≤ 300 s | **~15–16 s** |
+| Indexing time (2,777 fingerprinted files / 26,948 chunks) | ≤ 300 s | **2.3 s** warm in Docker, **~15–16 s** cold/breakdown |
 | BM25 search (199 public questions) | — | **1.9 s total / 9.6 ms per query** |
 | 200 queries (warm, full pipeline) | ≤ 90 s | `TODO` after retrieval is wired |
 | Recall@5 — docs | ≥ 80% | `TODO` |
 | Recall@5 — code | ≥ 50% | `TODO` |
 | Max source length | ≤ 2000 chars | enforced by invariant |
 
-Indexing breakdown on the local corpus (6 cores): fused `prepare_corpus`
-(chunking + tokenization + term counts + per-file hashes) 6.8–8.3 s, BM25
+Indexing breakdown on the local corpus: fused `prepare_corpus` (chunking +
+tokenization + term counts + per-file hashes) 6.8–8.3 s, BM25
 `build_from_counts` 1.85–1.90 s, and artifact save 6.2 s. The save overlaps
 `chunks.jsonl` and `bm25.json.gz` in a forked writer. Before this round the
-same pipeline took 96–104 s, dominated by 69–72 s of tokenization.
+same pipeline took 96–104 s, dominated by 69–72 s of tokenization. The final
+end-to-end run over the real corpus wrote 26,948 chunks from 2,777 files
+(73,754 terms, 3,764,617 tokens) in **2.3 s** with a warm page cache; the
+persisted artifacts are 30 MB (`chunks.jsonl`), 6.6 MB (`bm25.json.gz`) and
+526 KB (`manifest.json`). The exact chunk count depends on the Python version
+(26,944 on 3.10, 26,948 on 3.12) because `tokenize()` changed; the corpus
+fingerprint is identical and the Docker image uses 3.12.
 
 ---
 
@@ -237,7 +245,11 @@ make model-warmup      # optional: pre-download Qwen3-0.6B and MiniLM
 ```
 
 The image is built with the host UID/GID, so the index, outputs and caches
-created in the bind mount belong to you and not to root.
+created in the bind mount belong to you and not to root. With **rootless
+Docker** the Makefile passes `0/0` instead: inside a rootless user namespace
+container root already maps to your host user, and arbitrary host UIDs are not
+mappable (chown would fail with `Invalid argument`). No manual configuration is
+needed; `make install`, `make compose-up` and `make compose-index` detect it.
 
 `make setup-data` builds the layout the evaluator expects:
 
@@ -255,6 +267,21 @@ data/output/          # results
 make index                       # default max chunk size 2000
 make index MAX_CHUNK_SIZE=1200
 ```
+
+### Inspect the index
+
+```bash
+make stats
+make show-chunk CHUNK_ARGS="--chunk_id chunk-9b8574382dbdaf76"
+make show-chunk CHUNK_ARGS="--path data/raw/vllm-0.10.1/vllm/entrypoints/api_server.py --offset 0"
+make show-chunk CHUNK_ARGS="--chunk_id chunk-9b8574382dbdaf76 --raw"
+```
+
+`stats` prints the manifest, file/chunk counts, chunk-length distribution,
+languages, BM25 parameters and the most frequent terms. `show-chunk` resolves a
+chunk by stable id or by exact logical path plus character offset; `--raw`
+returns only the stored text. The same commands are available directly as
+`python -m src index|stats|show_chunk ...`.
 
 ### Query
 

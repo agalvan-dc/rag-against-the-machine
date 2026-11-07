@@ -2,7 +2,7 @@
 
 > Documento vivo. La versión detallada del plan está en `PLANNING.md` (sección **1.0** para la guía de indexación sin tecnicismos). El estado máquina-legible está en `PROJECT_STATE.json`.
 
-**Última actualización:** 2026-11-04
+**Última actualización:** 2026-11-07
 
 ---
 
@@ -28,6 +28,8 @@
 - **Vista previa del indexado terminada:** `src/indexing/inspection.py` construye chunks y BM25 en memoria y formatea spans, estadísticas y ranking de una query. El comando `inspect_chunks` de `src/cli.py` permite inspeccionarlo sin `IndexStore` ni retrieval.
 - **262 tests de Fase 1, todos en verde (262 passed).** El test de recuento real del corpus ahora deriva el número esperado de archivos de la propia copia de trabajo y exige los mínimos comprometidos (2585 archivos / 2489 indexables), así que los archivos extra ignorados por `.gitignore` ya no producen un falso negativo.
 - **Refactor, scoring NumPy e indexación rápida terminados:** la persistencia se repartió en seis módulos de menos de 500 líneas y `BM25Index.search` pasó de un diccionario Python actualizado por posting a un array NumPy acumulado por término. En el corpus local (2.655 archivos, 26.944 chunks, 73.756 términos) las 199 preguntas públicas de `UnansweredQuestions` bajaron de **28,4 s a 1,9 s** (14,8x), con rankings y scores idénticos. La indexación completa bajó de **96–104 s a ~15 s** fusionando chunking, tokenización y fingerprints en `prepare_corpus`, añadiendo `build_from_counts` y solapando la escritura de artefactos. La suite subió a **262 tests**.
+- **Fase 1, pasos 8, 9 y 10 terminados:** `Indexer` implementado en `src/indexing/indexer.py` (`IndexResult`, `index(progress=...)`); `stats` y `show_chunk` implementados en `src/cli.py`; helpers de solo lectura `format_stored_index_summary`, `find_chunk` y `format_chunk_detail` en `src/indexing/inspection.py`; `src/config.py` expone `DEFAULT_CORPUS_DIR` y `DEFAULT_INDEX_DIR`; `src/__main__.py` convierte `OSError`/`ValueError` en una línea `error: ...` con exit code 1. **288 tests en verde**, flake8 y mypy limpios en 69 archivos.
+- **Índice real generado y verificado:** `data/processed/` contiene `chunks.jsonl` (30 MB), `bm25.json.gz` (6,6 MB) y `manifest.json` (526 KB) para **2.777 archivos, 26.948 chunks, 73.754 términos y 3.764.617 tokens** en la imagen Docker canónica (Python 3.12). La ejecución completa midió **2,31 s** (con caché de disco caliente y hasta 8 workers), muy por debajo del límite de 5 minutos. En Python 3.10 el mismo corpus produce 26.944 chunks / 73.756 términos / 3.764.610 tokens porque `tokenize()` cambió entre versiones; el fingerprint no cambia. `make stats` y `make show-chunk` (por id y por path+offset, con y sin `--raw`) devuelven datos coherentes; el fingerprint es `b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9`.
 - Flake8 + mypy limpios con los flags obligatorios en `src` y `tests` (69 archivos); ejecutados en esta sesión con un `.venv` temporal limpio (el host no tiene el entorno del proyecto instalado).
 - Estructura completa de `src/` y `tests/`, incluidos los cinco bonus, **solo con docstrings** (sin lógica todavía).
 - `README.md` en la raíz, en inglés y con las secciones del Chapter VIII (métricas pendientes).
@@ -35,7 +37,9 @@
 
 ### Lo que falta para cerrar la Fase 1
 
-Los pasos 1 a 7 están cerrados: el índice ya se puede guardar y cargar de forma atómica y validada. La indexación persistente todavía **no se ejecuta de extremo a extremo**: falta implementar el orquestador `Indexer` y los comandos `index`, `stats` y `show_chunk`. Mientras tanto, `inspect_chunks` permite validar visualmente el chunking y BM25 sin escribir en disco, y `IndexStore` ya está listo para que el `Indexer` lo use. Con el refactor y el scoring NumPy cerrados, el trabajo restante de la Fase 1 es de **5–7 h efectivas**: `Indexer`, `config.py`, CLI persistida, tests, benchmark real y actualización de docs.
+**Nada: la Fase 1 está cerrada de extremo a extremo.** Los pasos 1 a 10 están terminados y el índice persistente se puede construir, inspeccionar y consultar por span. `make index` genera `data/processed/`; `make stats` resume manifest, archivos, chunks, idiomas, parámetros BM25 y top terms; `make show-chunk` devuelve el texto exacto por `--chunk_id` o por `--path` + `--offset`. La suite completa está en **288 tests** y el corpus real se indexa en **2,31 s** en la imagen Docker, con un presupuesto obligatorio de 5 minutos.
+
+El trabajo restante ya pertenece a la **Fase 2 (retrieval)**: tokenizar la query con el mismo `Tokenizer`, puntuar con `BM25Index.search`, mapear los chunks a `MinimalSource` y añadir `search`, `search_dataset`, `answer`, `answer_dataset` y `evaluate`. `src/api.py` sigue siendo un stub, así que `make serve` y `make compose-up` todavía no sirven peticiones.
 
 ---
 
@@ -58,9 +62,9 @@ No se salta un paso hasta que su test esté en verde.
 | 7 | ✅ | `Tokenizer` | `src/indexing/tokenizer.py` | Convierte texto en palabras, entendiendo nombres de código, rutas y versiones | `tests/test_tokenizer.py` |
 | 8 | ✅ | `BM25Index` | `src/indexing/lexical.py` | Construye el buscador y puntúa la relevancia con NumPy | `tests/test_bm25.py` |
 | 9 | ✅ | `IndexStore` | `src/indexing/{store,manifest,artifacts}.py` | Guarda y carga el índice sin dejarlo a medias | `tests/test_store.py` |
-| 10 |  | `Indexer` | `src/indexing/indexer.py` | Orquesta todos los pasos y muestra progreso | `tests/test_indexer.py` |
-| 11 | 🟡 | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | `inspect_chunks` ya funciona; faltan los comandos sobre el índice persistido | `tests/test_cli.py` |
-| 12 | 🟡 | `ChunkInspector` | `src/indexing/inspection.py` | Vista previa de chunking/BM25 en memoria; faltan `stats` y `show_chunk` | `tests/test_inspect.py` |
+| 10 | ✅ | `Indexer` | `src/indexing/indexer.py` | Orquesta `prepare_corpus`, BM25 y `IndexStore.save`; devuelve `IndexResult` | `tests/test_indexer.py` |
+| 11 | ✅ | Comandos `index`, `stats`, `show_chunk` | `src/cli.py` | Construyen, resumen e inspeccionan el índice persistido | `tests/test_cli.py` |
+| 12 | ✅ | Inspección y vista previa | `src/indexing/inspection.py` | Vista previa en memoria + `stats`/`show_chunk` de solo lectura | `tests/test_inspect.py` |
 
 ### Pasos 3 y 4 completados
 
@@ -234,6 +238,8 @@ Speedup **14,8x**, con rankings y scores idénticos en las 199 queries.
 | Guardado (`chunks.jsonl` + `bm25.json.gz`) | 16,9 s | 6,2 s |
 | **Total** | **96–104 s** | **~15–16 s** |
 
+La ejecución real de cierre con el índice ya escrito en `data/processed/` midió **2,31 s** de pared en Docker (8 workers, caché de disco caliente) y produjo el fingerprint `b30d0f01…09a9`. La tabla anterior es el desglose conservador medido antes; el límite obligatorio de 5 minutos queda holgado en ambos casos.
+
 Las claves: los workers del pool leen, cortan, tokenizan, cuentan términos y hashean cada archivo en una sola pasada; `build_from_counts` evita recontar tokens; `_bm25_payload` serializa los postings internos sin copiarlos; gzip nivel 1 y `check_circular=False`; y `chunks.jsonl` se escribe en un proceso hijo mientras el padre comprime BM25. Los tokens, spans, rankings y el formato lógico en disco son idénticos a los de la versión secuencial.
 
 **Tests:** 61 casos en `tests/test_bm25.py`, 35 en `tests/test_store.py` y 7 nuevos en `tests/test_corpus.py`. Suite completa: **262 passed**. Flake8 y mypy limpios en 69 archivos.
@@ -270,15 +276,15 @@ Las claves: los workers del pool leen, cortan, tokenizan, cuentan términos y ha
 
 ## 4. Criterios de aceptación de la Fase 1
 
-- [ ] `make index` termina en **menos de 5 minutos** (objetivo interno: ~15 s sin embeddings).
-- [ ] `data/processed/` contiene `chunks.jsonl`, `bm25.json.gz` y `manifest.json`.
-- [ ] Todo trozo cumple `0 <= first < last <= len(text)` y `last - first <= max_chunk_size <= 2000`.
-- [ ] Los tres chunkers existen y el de Python y el de Markdown producen cortes distintos.
-- [ ] `file_path` conserva el prefijo `data/raw/vllm-0.10.1/` sin normalizar.
-- [ ] `make stats` muestra archivos, trozos, longitud media y parámetros de BM25.
-- [ ] `make show-chunk` devuelve exactamente el texto del rango guardado.
-- [ ] Corpus vacío, archivo inválido, `max_chunk_size` fuera de rango y directorio inexistente no producen traceback.
-- [ ] `make lint` y `make test-index` en verde.
+- [x] `make index` termina en **menos de 5 minutos** (objetivo interno: ~15 s sin embeddings). Medido: **2,31 s** en Docker.
+- [x] `data/processed/` contiene `chunks.jsonl`, `bm25.json.gz` y `manifest.json`.
+- [x] Todo trozo cumple `0 <= first < last <= len(text)` y `last - first <= max_chunk_size <= 2000`.
+- [x] Los tres chunkers existen y el de Python y el de Markdown producen cortes distintos.
+- [x] `file_path` conserva el prefijo `data/raw/vllm-0.10.1/` sin normalizar.
+- [x] `make stats` muestra archivos, trozos, longitud media y parámetros de BM25.
+- [x] `make show-chunk` devuelve exactamente el texto del rango guardado.
+- [x] Corpus vacío, archivo inválido, `max_chunk_size` fuera de rango y directorio inexistente no producen traceback.
+- [x] `make lint` y `make test-index` en verde.
 
 ---
 

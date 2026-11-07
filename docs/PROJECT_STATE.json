@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "generated_at": "2026-10-26",
-  "last_updated": "2026-11-04",
+  "last_updated": "2026-11-07",
   "project": {
     "name": "rag-against-the-machine",
     "title": "RAG against the machine",
@@ -12,8 +12,8 @@
     "language": "Python >= 3.10",
     "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
     "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
-    "current_phase": "phase_1_indexing",
-    "current_focus": "Fase 0 completada y pasos 1-7 de la Fase 1 terminados con 262/262 tests en verde: utilidades de texto/I-O, modelo Chunk, CorpusWalker, los tres chunkers, el Tokenizer code-aware con caché por token, BM25Index (61 casos, scoring vectorizado con NumPy), una vista previa de chunking/BM25 en memoria (inspect_chunks) e IndexStore con chunks.jsonl, bm25.json.gz, manifest, fingerprint, checksums y swap atómico por generación. La persistencia vive en constants/validation/hashing/artifacts/manifest/store y la preparación del corpus en corpus.py. La indexación medida de extremo a extremo bajó de 96-104 s a ~15 s sin cambiar tokens, spans, rankings ni el formato lógico en disco. Siguiente: Indexer en src/indexing/indexer.py y comandos index/stats/show_chunk de la CLI.",
+    "current_phase": "phase_2_retrieval",
+    "current_focus": "Fase 0 y Fase 1 completas. El indexado persistente funciona de extremo a extremo: Indexer (src/indexing/indexer.py) orquesta prepare_corpus, BM25Index.build_from_counts e IndexStore.save; la CLI expone index, stats, show_chunk e inspect_chunks; src/config.py centraliza DEFAULT_CORPUS_DIR/DEFAULT_INDEX_DIR; y src/__main__.py convierte OSError/ValueError en 'error: ...' con exit code 1. data/processed/ contiene 26.948 chunks de 2.777 archivos, 73.754 términos y 3.764.617 tokens; la ejecución real en Docker (Python 3.12) midió ~2,3 s (presupuesto 5 min). Suite completa: 288 tests, flake8 y mypy limpios en 69 archivos. Siguiente: Fase 2 (retrieval, search/search_dataset, answer/answer_dataset, evaluate y outputs).",
     "implementation_started": true,
     "scaffolding_done": true,
     "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
@@ -94,7 +94,7 @@
     }
   },
   "status": {
-    "overall_percent": 38,
+    "overall_percent": 42,
     "mandatory": {
       "setup_and_layout": "done",
       "scaffolding": "done",
@@ -111,13 +111,13 @@
       "retrieval_single": "pending",
       "retrieval_batch": "pending",
       "answer_generation": "pending",
-      "cli_fire": "pending",
+      "cli_fire": "partial",
       "json_outputs": "pending",
       "evaluate_command": "pending",
-      "edge_cases": "pending",
-      "performance": "pending",
-      "readme": "pending",
-      "tests": "pending"
+      "edge_cases": "partial",
+      "performance": "partial",
+      "readme": "partial",
+      "tests": "partial"
     },
     "bonuses": {
       "semantic_embeddings": "pending",
@@ -127,14 +127,17 @@
       "http_api": "pending"
     },
     "verification": {
-      "lint": "pass with flake8 + mypy mandatory flags in a clean temporary .venv (69 source files; host project environment and Docker image were not built in this session)",
-      "mypy": "pass in a clean temporary .venv; python_version subido a 3.12 para los stubs de numpy",
-      "pytest": "262 passed, 0 failed. The real-corpus test now derives the expected indexable set from the working tree and asserts the committed minimums (2585 files / 2489 indexable), so extra git-ignored files no longer cause a false negative.",
-      "phase1_tests": "262 phase-1 tests, all passing. Adds 7 corpus tests (prepare_corpus alignment, parallel/sequential equivalence, worker validation, chunk_and_tokenize equivalence and build_from_counts) and 2 tokenizer cache/copy tests.",
+      "lint": "pass with flake8 + mypy mandatory flags inside Docker (69 source files)",
+      "mypy": "pass inside Docker; python_version 3.12 para los stubs de numpy",
+      "pytest": "288 passed, 0 failed. Includes 13 tests/test_indexer.py cases (generation, exact spans, determinism, parallel/sequential equivalence, ranking, validation, missing/empty corpus, single file), 11 CLI cases (index/stats/show_chunk and errors) and the persisted-inspection helpers in tests/test_inspect.py.",
+      "phase1_tests": "288 tests, all passing. Adds the Indexer, CLI index/stats/show_chunk and inspection-helper coverage on top of the 262 phase-1 cases (corpus preparation, parallel/sequential equivalence, build_from_counts, tokenizer cache/copy).",
       "store_tests": "35 passed in tests/test_store.py (layout, chunk/BM25/manifest round-trip, per-file hashes and sizes, stats, determinism, fingerprint stability and sensitivity, empty index, missing index, corrupt/incoherent manifest, unsupported version, fingerprint/n_chunks/n_files mismatch, truncated/checksummed artifact, invalid gzip, invalid BM25 payload, BM25 parameter mismatch, failure before and during swap, backup recovery).",
       "persistence_refactor": "src/indexing/store.py split from 1072 lines into constants.py (23), validation.py (93), hashing.py (32), artifacts.py (198), manifest.py (499) and store.py (436). Public imports from src.indexing and src.indexing.store are unchanged; on-disk format and fingerprints are unchanged.",
       "bm25_numpy_benchmark": "Local corpus (2655 files, 26944 chunks, 73756 terms, 199 public UnansweredQuestions): scalar Python search 28.4 s total / 142.7 ms per query; NumPy search 1.9 s total / 9.6 ms per query; 14.8x speedup with identical rankings and scores. Posting arrays are cached per term and invalidated on build/from_dict.",
       "indexing_breakdown": "Measured end-to-end on the local corpus after optimisation: prepare_corpus (chunking + tokenisation + term counts + file fingerprints) 6.8-8.3 s, BM25 build_from_counts 1.85-1.90 s, save 6.2 s; total ~15-16 s. Down from 96-104 s (chunking 21-27 s, tokenisation 69-72 s, BM25 4.3-4.5 s, save 16.9 s). Tokens, spans, rankings and the logical on-disk format are unchanged.",
+      "real_index_run": "python -m src index --corpus_dir data/raw/vllm-0.10.1 --index_dir data/processed inside the canonical Docker image (Python 3.12): 26948 chunks from 2777 files, 73754 terms, 3764617 tokens, 2.3 s wall time with a warm page cache and up to 8 workers. Artifacts: chunks.jsonl 30 MB, bm25.json.gz 6.6 MB, manifest.json 526 KB. Fingerprint b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9. The same corpus on Python 3.10 yields 26944 chunks / 73756 terms / 3764610 tokens because tokenize() changed between versions; the fingerprint is identical and each interpreter is deterministic.",
+      "cli_verification": "python -m src stats reports manifest, 2777 files, 26948 chunks, languages (markdown=1472, python=22323, text=3153), k1=1.50 b=0.75 avgdl=139.70 vocabulary=73754 and top terms. show_chunk works by --chunk_id and by --path/--offset, with and without --raw; the raw output equals the stored chunk text. stats on a missing index and index on a missing corpus print 'error: ...' and exit 1 without a traceback.",
+      "file_count_semantics": "format_index_summary accepts an optional n_files. The stored-index summary passes manifest.n_files, because a fingerprinted file can produce zero chunks (empty or non-indexable body); counting distinct chunk.file_path values would under-report (62 vs 65 on a 65-file fixture).",
       "store_format_benchmark": "26.944 chunks, BM25 payload: JSON plain 20.27 MB / 0.38 s encode; gzip JSON level 1 6.84 MB / 1.12 s compress; gzip level 6 5.77 MB / 3.86 s compress; gzip level 9 5.72 MB / 20.46 s compress; pickle 17.19 MB / 0.32 s. Decision: bm25.json.gz level 1 because the index is written once and read many times.",
       "fingerprint": "SHA-256 over canonical JSON with sorted per-file content hashes + format_version, chunker_version, max_chunk_size, k1, b and tokenizer config. created_at is excluded, so an unchanged corpus keeps the same fingerprint across rebuilds.",
       "inspect_tests": "16 passed in tests/test_inspect.py (chunker selection, file/directory collection, max_files, exact spans, statistics, chunk table, query ranking, empty/unknown queries, missing path, truncation) + 2 passed in tests/test_cli.py.",
@@ -145,14 +148,15 @@
       "make_help": "pass; 40 targets listed",
       "readme_first_line": "pass; primera línea itálica exacta y README en inglés con todas las secciones del subject",
       "dockerfile_check": "pass; docker buildx build --check sin warnings",
-      "docker_build": "pass; imagen rag-against-the-machine:latest (3.11 GB) con torch 2.14.1+cpu",
-      "docker_install": "pass; uv sync --frozen dentro de la imagen, UID/GID del host",
+      "docker_build": "pass; imagen rag-against-the-machine:latest (3.11 GB) con torch 2.14.1+cpu. Verificada en Docker rootless 28.1.1: el Makefile pasa USER_UID=0/USER_GID=0 y el Dockerfile omite groupadd/useradd/chown.",
+      "docker_install": "pass; uv sync --frozen dentro de la imagen. En rootless el contenedor corre como root (mapea al usuario del host) y en rootful usa el UID/GID del host, de modo que el bind mount sigue perteneciendo al desarrollador.",
+      "docker_rootless": "pass; make install, make index, make stats, make show-chunk, make clean y make fclean verificados con Docker rootless 28.1.1 (host uid 105433, subuid 205433). Antes, hornear el UID del host provocaba 'chown: ... Invalid argument' porque 105433 queda fuera del rango mapeado; ahora make install compila la imagen y clean/fclean funcionan sin configuración manual.",
       "docker_lint_strict": "pass inside Docker",
       "setup_data": "pass; 2585 ficheros en data/raw/vllm-0.10.1 y 4 JSON de datasets",
       "uv_lock": "generated; 82 packages; torch 2.14.1+cpu from pytorch-cpu index",
       "public_docs_recall5": null,
       "public_code_recall5": null,
-      "index_seconds": null,
+      "index_seconds": 2.31,
       "search_200_seconds": null
     },
     "artifacts_done": [
@@ -178,6 +182,12 @@
       "src/indexing/store.py IndexStore implemented (chunks.jsonl, bm25.json.gz level 1, manifest with per-file hashes, artifact checksums, stable fingerprint, atomic generation swap and backup recovery)",
       "src/indexing persistence split into constants.py, validation.py, hashing.py, artifacts.py, manifest.py and store.py (largest 499 lines)",
       "src/indexing/corpus.py prepare_corpus fuses chunking, tokenisation, term counts and file fingerprints in one deterministic parallel pass; chunk_and_tokenize retained for previews",
+      "src/indexing/indexer.py Indexer + IndexResult implemented: validates max_chunk_size/workers/k1/b, runs prepare_corpus, build_from_counts and IndexStore.save, returns counts/timing/manifest and supports progress=False",
+      "src/cli.py index, stats and show_chunk implemented; inspect_chunks and version preserved; index accepts corpus_dir/index_dir/workers/max_chunk_size",
+      "src/indexing/inspection.py read-only helpers format_stored_index_summary, find_chunk and format_chunk_detail implemented; format_index_summary accepts an explicit n_files",
+      "src/config.py DEFAULT_CORPUS_DIR and DEFAULT_INDEX_DIR added",
+      "src/__main__.py converts OSError/ValueError into a clean 'error: ...' message with exit code 1",
+      "data/processed/ generated and verified in the canonical Docker image (Python 3.12): 26948 chunks from 2777 files, 73754 terms, 3764617 tokens, 2.3 s; fingerprint b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9",
       "src/indexing/lexical.py build_from_counts added; build delegates to it after counting tokens; df derived from posting-list lengths",
       "src/indexing/artifacts.py writes chunks.jsonl and bm25.json.gz concurrently with a forked child for corpora >=512 chunks",
       "src/indexing/lexical.py BM25Index search vectorised with NumPy (per-term cached posting arrays, float64 score accumulation, stable lexsort tie-break)",
@@ -207,11 +217,9 @@
     ],
     "artifacts_pending": [
       "README.md: completar Performance analysis y Challenges faced con datos reales",
-      "Implementación real de src/indexing/indexer.py, src/retrieval/, src/generation/, src/pipeline.py",
-      "src/indexing/inspection.py: stats y show_chunk sobre el índice persistido (la vista previa en memoria ya funciona)",
-      "data/processed/ (índice BM25)",
+      "Implementación real de src/retrieval/, src/generation/, src/pipeline.py",
       "data/output/ (resultados)",
-      "verificar index <5 min y search 200 <90 s"
+      "verificar search 200 <90 s y recall@5 tras implementar retrieval"
     ]
   },
   "environment": {
@@ -441,6 +449,18 @@
       "decision": "Añadir compose.yaml como capa opcional para el bonus 5, sin sustituir el camino canónico Docker + Makefile. El servicio api publica en 127.0.0.1:${PORT:-8000}, monta data/processed en read-only, usa healthcheck sobre /health, restart unless-stopped, init y límites de CPU/RAM; el servicio indexer vive bajo el perfil tools y ejecuta el indexado one-shot. Los targets make compose-up/down/logs/index/config envuelven Compose y pasan HOST_UID/HOST_GID y las cachés del host.",
       "rationale": "El subject y el evaluador exigen que el pipeline mandatory funcione con make y uv; Compose no puede ser un requisito. Como capa opcional sí aporta healthcheck, límites, separación indexer/API y una demo de escalado sin duplicar el Dockerfile. El bind a loopback y el montaje read-only del índice reducen exposición y escrituras accidentales; una sola réplica sigue siendo lo óptimo en CPU porque cada contenedor carga su propio índice y modelo.",
       "status": "accepted"
+    },
+    {
+      "id": "D021",
+      "decision": "Cerrar el indexado persistente con un orquestador fino y una CLI de inspección: Indexer valida max_chunk_size/workers/k1/b, delega en prepare_corpus, BM25Index.build_from_counts e IndexStore.save, y devuelve un IndexResult inmutable (index_dir, n_files, n_chunks, n_terms, n_tokens, elapsed_seconds, manifest, fingerprint). La CLI expone index/stats/show_chunk; stats pasa manifest.n_files a format_index_summary para no confundir archivos con fingerprint con archivos que generan chunks; show_chunk resuelve por chunk_id o path+offset y --raw devuelve exactamente chunk.text. src/__main__.py traduce OSError/ValueError a una línea 'error: ...' con exit code 1.",
+      "rationale": "Separa orquestación, presentación e inspección sin duplicar la lógica de chunking/tokenización/BM25. El Indexer es testeable con progress=False y no imprime el resumen final; la CLI decide el formato. n_files refleja el corpus fingerprintado (2777) aunque solo 2655 archivos produzcan chunks, evitando un stats incoherente con el manifest. Los errores esperados no muestran traceback y el índice real se construye en 2,31 s en Docker (3,01 s en Python 3.10), con 288 tests, flake8 y mypy limpios.",
+      "status": "accepted"
+    },
+    {
+      "id": "D022",
+      "decision": "Soportar Docker rootless en el Dockerfile y el Makefile. El Makefile detecta rootless con 'docker info' y pasa USER_UID=0/USER_GID=0; el Dockerfile omite groupadd/useradd/chown en ese caso y termina con USER ${USER_UID}:${USER_GID}. En un daemon rootful se sigue horneando el UID/GID del host. Los targets compose-up y compose-index exportan IMAGE_UID/IMAGE_GID por el mismo motivo.",
+      "rationale": "En rootless Docker el root del contenedor ya mapea al usuario del host, mientras que un UID del host como 105433 queda fuera del rango subuid (205433:65536) y chown devuelve EINVAL ('Invalid argument'). Hornear ese UID rompía make install en la máquina de 42. Con 0/0 los ficheros del bind mount siguen perteneciendo al usuario y make install/clean/fclean/compose funcionan sin configuración manual; en rootful el comportamiento anterior se conserva.",
+      "status": "accepted"
     }
   ],
   "invariants": [
@@ -457,7 +477,7 @@
   ],
   "gotchas": [
     "El corpus está en tools/vllm-0.10.1, pero los GT usan data/raw/vllm-0.10.1: make setup-data lo copia y conserva el path lógico.",
-    "La imagen Docker se construye con el UID/GID del host: si cambias de usuario, ejecuta make rebuild para evitar problemas de permisos.",
+    "La imagen Docker se construye con el UID/GID del host, o con 0/0 en Docker rootless (donde el root del contenedor ya mapea al usuario): si cambias de usuario o de modo rootful/rootless, ejecuta make rebuild para evitar problemas de permisos.",
     "python -m pdb -m src funciona, pero requiere pasar ARGS después; no usar 'python -m pdb src' a secas.",
     "Qwen3 puede activar modo thinking y gastar tokens; usar enable_thinking=False o /no_think en el chat template.",
     "El tokenizer de Qwen3 tiene ~151k tokens; no confundir tokens con caracteres al truncar contexto.",
@@ -468,7 +488,7 @@
     "El workspace actual tiene 2874 ficheros físicos en data/raw (289 extra, ignorados por .gitignore) frente a los 2585 comprometidos. El test de recuento real deriva el conjunto indexable esperado de la copia de trabajo y exige los mínimos 2585/2489, así que los extras ya no lo hacen fallar.",
     "El bonus de embeddings puede exceder los 5 min de indexación si se activa por defecto; mantenerlo opt-in.",
     "uv.lock debe regenerarse tras cambiar pyproject; la imagen usa --frozen.",
-    "En Docker el HOME válido es /home/appuser y los caches viven en /cache/huggingface y /cache/uv, montados desde el host."
+    "En Docker rootful el HOME es /home/appuser; en rootless el contenedor corre como root. Los caches viven en /cache/huggingface y /cache/uv, montados desde el host."
   ],
   "next_actions": [
     {
@@ -493,16 +513,19 @@
       "id": "N006",
       "priority": "P0",
       "phase": "1.13-1.14",
-      "status": "in_progress",
+      "status": "done",
       "task": "Implementar Indexer en src/indexing/indexer.py y el comando index de la CLI. El contrato de BM25 y IndexStore no cambia; el Indexer solo orquesta prepare_corpus, BM25Index.build_from_counts y IndexStore.save.",
-      "acceptance": "make index genera data/processed/ con chunks.jsonl, bm25.json.gz y manifest.json en menos de 5 minutos (objetivo interno ~15 s) y muestra resumen con archivos, chunks y tiempo. Presupuesto medido: prepare_corpus 6,8-8,3 s, BM25 build 1,85-1,90 s, save 6,2 s; total ~15-16 s."
+      "acceptance": "make index genera data/processed/ con chunks.jsonl, bm25.json.gz y manifest.json en menos de 5 minutos (objetivo interno ~15 s) y muestra resumen con archivos, chunks y tiempo. Presupuesto medido: prepare_corpus 6,8-8,3 s, BM25 build 1,85-1,90 s, save 6,2 s; total ~15-16 s.",
+      "result": "Indexer e IndexResult implementados con validación de parámetros, progreso opcional y 13 tests. La ejecución real generó 26944 chunks de 2777 archivos (73756 términos, 3764610 tokens) en 3,01 s con caché caliente. data/processed/ queda escrito y verificable con stats/show_chunk."
     },
     {
       "id": "N007",
       "priority": "P0",
       "phase": "1.16",
+      "status": "done",
       "task": "Completar stats y show_chunk en src/indexing/inspection.py sobre el índice persistido; la vista previa en memoria (inspect_chunks) ya está terminada.",
-      "acceptance": "make stats y make show-chunk muestran datos coherentes sin abrir binarios a mano; inspect_chunks sigue funcionando sin IndexStore."
+      "acceptance": "make stats y make show-chunk muestran datos coherentes sin abrir binarios a mano; inspect_chunks sigue funcionando sin IndexStore.",
+      "result": "format_stored_index_summary, find_chunk y format_chunk_detail implementados y testeados. stats informa del manifest (n_files incluido) y de las estadísticas BM25; show_chunk resuelve por chunk_id o path+offset y soporta --raw. inspect_chunks sigue intacto."
     },
     {
       "id": "N008",

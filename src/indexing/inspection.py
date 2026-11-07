@@ -20,15 +20,19 @@ from pathlib import Path
 from src.chunking import MAX_CHUNK_SIZE, Chunk
 from src.indexing.corpus import chunker_for_path, collect_chunks
 from src.indexing.lexical import BM25Index
+from src.indexing.store import LoadedIndex
 from src.indexing.tokenizer import Tokenizer
 
 __all__ = [
     "build_preview_report",
     "chunker_for_path",
     "collect_chunks",
+    "find_chunk",
+    "format_chunk_detail",
     "format_chunk_report",
     "format_index_summary",
     "format_query_report",
+    "format_stored_index_summary",
     "preview_text",
 ]
 
@@ -46,8 +50,22 @@ def preview_text(text: str, *, width: int = 72) -> str:
 def format_index_summary(
     chunks: Sequence[Chunk],
     index: BM25Index,
+    *,
+    n_files: int | None = None,
 ) -> str:
-    """Format corpus and BM25 statistics for the preview report."""
+    """Format corpus and BM25 statistics for the preview report.
+
+    Args:
+        chunks: Chunks in stored order.
+        index: BM25 index built from ``chunks``.
+        n_files: Total number of fingerprinted corpus files. When omitted,
+            the number of distinct files that produced chunks is used.
+            Stored indexes pass ``manifest.n_files`` because a file can be
+            fingerprinted yet produce no chunk (empty or unsupported body).
+
+    Returns:
+        A plain-text statistics block.
+    """
     if chunks:
         lengths = [chunk.length for chunk in chunks]
         languages = Counter(chunk.lang for chunk in chunks)
@@ -69,9 +87,14 @@ def format_index_summary(
         f"{term}({count})" for term, count in top_terms
     ) or "-"
 
+    file_count = (
+        n_files
+        if n_files is not None
+        else len({chunk.file_path for chunk in chunks})
+    )
     lines = [
         "Index statistics",
-        f"  files:        {len({chunk.file_path for chunk in chunks})}",
+        f"  files:        {file_count}",
         f"  chunks:       {len(chunks)}",
         f"  characters:   {total_chars}",
         (
@@ -173,6 +196,119 @@ def format_query_report(
             f"{preview_text(chunk.text, width=preview_width)}"
         )
     return "\n".join(lines)
+
+
+def format_stored_index_summary(loaded: LoadedIndex) -> str:
+    """Format manifest metadata plus the chunk and BM25 statistics.
+
+    Args:
+        loaded: Validated index loaded from disk.
+
+    Returns:
+        A plain-text summary with the fingerprint, build configuration and
+        the same corpus/BM25 statistics used by the in-memory preview.
+    """
+    manifest = loaded.manifest
+    tokenizer = manifest.tokenizer
+    lines = [
+        "Manifest",
+        f"  fingerprint:    {manifest.fingerprint}",
+        f"  created_at:     {manifest.created_at}",
+        f"  format_version: {manifest.format_version}",
+        f"  chunker:        v{manifest.chunker_version}",
+        f"  max_chunk_size: {manifest.max_chunk_size}",
+        (
+            "  tokenizer:      "
+            f"version={tokenizer.get('version')} "
+            f"stemming={tokenizer.get('use_stemming')}"
+        ),
+        "",
+        format_index_summary(
+            loaded.chunks,
+            loaded.bm25,
+            n_files=manifest.n_files,
+        ),
+    ]
+    return "\n".join(lines)
+
+
+def find_chunk(
+    chunks: Sequence[Chunk],
+    *,
+    chunk_id: str | None = None,
+    path: str | None = None,
+    offset: int | None = None,
+) -> Chunk:
+    """Find one stored chunk by identifier or by file and character offset.
+
+    Args:
+        chunks: Chunks in their stored index order.
+        chunk_id: Stable ``chunk-...`` identifier.
+        path: Exact logical corpus path stored in the index.
+        offset: Character offset inside ``path``. When omitted, the first
+            chunk of the file is returned.
+
+    Returns:
+        The matching chunk.
+
+    Raises:
+        ValueError: If the arguments are ambiguous, the chunk does not exist
+            or the offset falls outside every chunk of the file.
+    """
+    if chunk_id is not None:
+        if path is not None or offset is not None:
+            raise ValueError(
+                "Use either chunk_id or path/offset, not both."
+            )
+        for chunk in chunks:
+            if chunk.chunk_id == chunk_id:
+                return chunk
+        raise ValueError(f"Chunk '{chunk_id}' not found in the index.")
+
+    if path is None:
+        raise ValueError("Provide chunk_id or path.")
+    if offset is not None and offset < 0:
+        raise ValueError("offset must be non-negative.")
+
+    matches = [chunk for chunk in chunks if chunk.file_path == path]
+    if not matches:
+        raise ValueError(f"No chunks stored for path '{path}'.")
+    if offset is None:
+        return matches[0]
+
+    for chunk in matches:
+        if chunk.first <= offset < chunk.last:
+            return chunk
+
+    raise ValueError(
+        f"Offset {offset} is not inside any chunk of '{path}' "
+        f"(stored spans {matches[0].first}..{matches[-1].last})."
+    )
+
+
+def format_chunk_detail(chunk: Chunk, *, raw: bool = False) -> str:
+    """Format one chunk with its span and metadata.
+
+    Args:
+        chunk: Chunk to display.
+        raw: Return only ``chunk.text`` when ``True``.
+
+    Returns:
+        The exact chunk text, optionally preceded by a metadata header.
+    """
+    if raw:
+        return chunk.text
+
+    lines = [
+        f"chunk_id:   {chunk.chunk_id}",
+        f"file:       {chunk.file_path}",
+        f"span:       [{chunk.first}, {chunk.last}) ({chunk.length} chars)",
+        f"lang:       {chunk.lang}",
+        f"symbol:     {chunk.symbol or '-'}",
+        f"breadcrumb: {chunk.breadcrumb or '-'}",
+        "",
+    ]
+    return "\n".join(lines) + chunk.text
 
 
 def build_preview_report(

@@ -23,6 +23,19 @@ DOCKER_BUILD_ARGS ?=
 HOST_UID       := $(shell id -u)
 HOST_GID       := $(shell id -g)
 
+# Rootless Docker maps the container's root user to the host developer, so the
+# image must run as root there (arbitrary host UIDs are not mappable and would
+# make chown fail with EINVAL). A rootful daemon uses the host UID/GID instead.
+DOCKER_ROOTLESS := $(shell $(DOCKER) info --format '{{json .SecurityOptions}}' \
+	2>/dev/null | grep -q rootless && echo 1)
+ifeq ($(DOCKER_ROOTLESS),1)
+IMAGE_UID      := 0
+IMAGE_GID      := 0
+else
+IMAGE_UID      := $(HOST_UID)
+IMAGE_GID      := $(HOST_GID)
+endif
+
 # Persistent caches live on the host and are mounted into the container.
 # Override them when the home partition is small:
 #   make index HF_CACHE=/mnt/big/rag-hf
@@ -100,8 +113,8 @@ docker-build: ## Build (or rebuild) the CPU Docker image
 	@mkdir -p "$(HF_CACHE)" "$(UV_CACHE)"
 	DOCKER_BUILDKIT=1 $(DOCKER) build \
 		$(DOCKER_BUILD_ARGS) \
-		--build-arg USER_UID=$(HOST_UID) \
-		--build-arg USER_GID=$(HOST_GID) \
+		--build-arg USER_UID=$(IMAGE_UID) \
+		--build-arg USER_GID=$(IMAGE_GID) \
 		-t "$(IMAGE)" .
 
 image: ## Internal: build the image only if it is missing
@@ -259,7 +272,7 @@ stop: ## Stop the local HTTP API container
 # --------------------------------------------------------------------------- #
 compose-up: image ## Start the HTTP API with Compose (loopback by default)
 	@mkdir -p data/processed "$(HF_CACHE)" "$(UV_CACHE)"
-	HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
+	HOST_UID=$(IMAGE_UID) HOST_GID=$(IMAGE_GID) \
 		HF_CACHE="$(HF_CACHE)" UV_CACHE="$(UV_CACHE)" \
 		BIND="$(BIND)" PORT="$(PORT)" \
 		$(DOCKER) compose up -d api
@@ -272,7 +285,7 @@ compose-logs: ## Follow the Compose API logs
 
 compose-index: image ## Build the index through the Compose one-shot service
 	@mkdir -p data/processed "$(HF_CACHE)" "$(UV_CACHE)"
-	HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
+	HOST_UID=$(IMAGE_UID) HOST_GID=$(IMAGE_GID) \
 		HF_CACHE="$(HF_CACHE)" UV_CACHE="$(UV_CACHE)" \
 		MAX_CHUNK_SIZE="$(MAX_CHUNK_SIZE)" \
 		$(DOCKER) compose --profile tools run --rm indexer

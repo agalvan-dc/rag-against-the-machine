@@ -398,9 +398,11 @@ Debe escribir primero en un directorio temporal y luego intercambiarlo con su si
 
 **Archivo:** `src/indexing/indexer.py`.
 
+**Estado:** terminado. `Indexer` y `IndexResult` implementados; 13 casos en `tests/test_indexer.py` cubren generación, spans, determinismo, equivalencia secuencial/paralela, ranking, validación y corpus ausente/vacío.
+
 Es el director del proceso. No hace el trabajo fino: pide a `prepare_corpus` los chunks, los conteos de términos y las huellas de cada archivo; construye el `BM25Index` con `build_from_counts` y lo entrega al `IndexStore`. Muestra barras de progreso con `tqdm` y al final imprime cuántos archivos, cuántos trozos y cuánto tiempo ha tardado.
 
-**Por qué:** tener un solo director evita que la CLI se llene de lógica y permite probar el proceso completo con un corpus pequeño. El pipeline medido de extremo a extremo tarda **~15 s** en el corpus completo (26.944 chunks), muy por debajo del límite obligatorio de 5 minutos.
+**Por qué:** tener un solo director evita que la CLI se llene de lógica y permite probar el proceso completo con un corpus pequeño. El pipeline medido de extremo a extremo tarda **~15 s** en el corpus completo (26.948 chunks en Docker), y la ejecución real de cierre midió **2,31 s** con caché caliente, muy por debajo del límite obligatorio de 5 minutos.
 
 **Cómo implementarlo, paso a paso y sin tecnicismos:**
 
@@ -417,6 +419,8 @@ Es el director del proceso. No hace el trabajo fino: pide a `prepare_corpus` los
 
 **Archivo:** `src/cli.py`.
 
+**Estado:** terminado. `index`, `stats` y `show_chunk` están implementados y cubiertos por `tests/test_cli.py`; `inspect_chunks` se conserva.
+
 Añadir tres métodos a `RagCLI`:
 
 - `index(max_chunk_size=2000, corpus_dir=..., index_dir=...)`: valida el tamaño, llama al `Indexer` y termina con un resumen.
@@ -431,7 +435,7 @@ Añadir tres métodos a `RagCLI`:
 
 Es una clase de solo lectura que usan `stats` y `show_chunk`. Sirve para depurar: comprobar que un trozo empieza y termina donde debe, ver los términos más frecuentes y confirmar que las rutas son las correctas. Nunca modifica el índice.
 
-**Estado:** implementada la vista previa (`inspect_chunks`), que construye chunks y BM25 en memoria y muestra spans, estadísticas y ranking de una query antes de existir `IndexStore`. Quedan pendientes `stats` y `show_chunk` sobre el índice persistido.
+**Estado:** terminado. La vista previa (`inspect_chunks`) construye chunks y BM25 en memoria; `stats` y `show_chunk` trabajan sobre el índice persistido mediante `format_stored_index_summary`, `find_chunk` y `format_chunk_detail`, sin modificar nada.
 
 #### Orden recomendado y comprobaciones
 
@@ -645,7 +649,7 @@ class Tokenizer:
 
 ### 1.13 CLI `index`
 
-- [ ] **Objetivo:** `uv run python -m src index --max_chunk_size 2000`.
+- [x] **Objetivo:** `uv run python -m src index --max_chunk_size 2000`.
 - **Pasos:**
   - Fire command.
   - tqdm en chunking y tokenizing.
@@ -653,12 +657,13 @@ class Tokenizer:
   - Manejo de `corpus_dir`/`index_dir`.
   - Validar `max_chunk_size` (1..2000).
 - **Aceptación:** indexa el corpus real; salida `Indexed N chunks under data/processed/`; < 5 min.
-- **Test:** ejecución real + `tests/test_cli_index.py` con fixtures.
+- **Test:** ejecución real + `tests/test_cli.py` con fixtures.
+- **Implementado:** salida real en Docker (Python 3.12) `Indexed 26948 chunks from 2777 files under data/processed in 2.31s`; en Python 3.10 el mismo corpus da 26944 chunks. 11 casos de CLI cubren index/stats/show_chunk y errores.
 - **Estimación:** 1.5 h.
 
 ### 1.14 Benchmark de indexación
 
-- [ ] **Objetivo:** medir y optimizar.
+- [x] **Objetivo:** medir y optimizar.
 - **Pasos:**
   - Cronometrar walk, chunk, tokenize, build, save.
   - Perfilar con cProfile.
@@ -666,11 +671,12 @@ class Tokenizer:
   - Registrar tiempos en `PROJECT_STATE.json`.
 - **Aceptación:** < 300 s; objetivo interno ~15 s sin embeddings.
 - **Test:** 3 ejecuciones y media.
+- **Implementado:** desglose conservador ~15–16 s (`prepare_corpus` 6,8–8,3 s, BM25 1,85–1,90 s, save 6,2 s); ejecución final real 2,31 s en Docker con caché caliente.
 - **Estimación:** 1.5 h.
 
 ### 1.15 Tests de chunkers
 
-- [ ] **Objetivo:** invariantes y cobertura.
+- [x] **Objetivo:** invariantes y cobertura.
 - **Pasos:**
   - Property test: spans válidos, tamaño, reconstrucción.
   - Golden files.
@@ -681,21 +687,22 @@ class Tokenizer:
 
 ### 1.16 Inspección del índice
 
-- [ ] **Objetivo:** poder depurar sin abrir binarios.
+- [x] **Objetivo:** poder depurar sin abrir binarios.
 - **Pasos:**
   - Comando `stats` (nº archivos, chunks, avgdl, top terms).
   - Comando `show-chunk --chunk-id` o `--path --offset`.
 - **Aceptación:** `stats` muestra datos coherentes; `show-chunk` imprime el texto y el span.
 - **Test:** manual + test.
+- **Implementado:** `stats` informa del manifest (incluido `n_files`) y de las estadísticas BM25; `show_chunk` acepta id o path+offset y `--raw`.
 - **Estimación:** 45 min.
 
 ### Criterio de salida de Fase 1
 
-- [ ] Índice real generado en `data/processed/`.
-- [ ] `< 5 min`, objetivo interno `~15 s`.
-- [ ] Todos los chunks ≤ 2000 y spans válidos.
-- [ ] Chunkers Python y Markdown distintos y testeados.
-- [ ] `index` maneja corpus vacío, `max_chunk_size` inválido y directorio inexistente sin traceback.
+- [x] Índice real generado en `data/processed/`.
+- [x] `< 5 min`, objetivo interno `~15 s` (medido 2,31 s en Docker).
+- [x] Todos los chunks ≤ 2000 y spans válidos.
+- [x] Chunkers Python y Markdown distintos y testeados.
+- [x] `index` maneja corpus vacío, `max_chunk_size` inválido y directorio inexistente sin traceback.
 
 ---
 

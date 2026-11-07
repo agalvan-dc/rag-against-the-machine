@@ -748,14 +748,17 @@ make index MAX_CHUNK_SIZE=1200 INDEX_ARGS="--workers 4"
 La salida esperada en el corpus completo es del estilo:
 
 ```text
-Indexed 26944 chunks from 2655 files under data/processed in 15.42s
-  terms:       73756
-  tokens:      3764610
-  fingerprint: 9f2c...
+Indexed 26948 chunks from 2777 files under data/processed in 2.31s
+  terms:       73754
+  tokens:      3764617
+  fingerprint: b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9
 ```
 
-Los números exactos dependen del corpus y de la máquina; el contrato es que
-`n_chunks`, `n_files` y `fingerprint` coincidan con el manifest.
+Los números exactos dependen del corpus, de la máquina y de la versión de
+Python: `tokenize()` cambió entre 3.10 y 3.12, así que el mismo corpus produce
+26.944 chunks en 3.10 y 26.948 en 3.12 (el fingerprint no cambia). La imagen
+Docker usa 3.12. El contrato es que `n_chunks`, `n_files` y `fingerprint`
+coincidan con el manifest.
 
 ### 3.4 `RagCLI.stats`
 
@@ -788,9 +791,10 @@ Por qué carga el índice completo:
   números de un índice corrupto.
 - `format_index_summary` necesita los chunks y el `BM25Index` para calcular
   longitudes, idiomas, `avgdl`, vocabulario y términos frecuentes.
-- El coste en el corpus completo es ~20 s. Es aceptable para un comando de
-  inspección; si algún día molesta, se añade un `load_manifest()` ligero para
-  los campos que ya están en el manifest.
+- El coste en el corpus completo es de ~2,6 s con la caché de disco caliente
+  (~20 s en frío). Es aceptable para un comando de inspección; si algún día
+  molesta, se añade un `load_manifest()` ligero para los campos que ya están
+  en el manifest.
 
 Salida esperada:
 
@@ -804,12 +808,12 @@ Manifest
   max_chunk_size: 2000
   tokenizer:      version=1 stemming=False
 Index statistics
-  files:        2655
-  chunks:       26944
-  characters:   25093316
-  chunk length: min=1 median=954 mean=931.4 max=2000
-  languages:    markdown=..., python=..., text=...
-  BM25:         k1=1.50 b=0.75 n_chunks=26944 avgdl=... vocabulary=73756
+  files:        2777
+  chunks:       26948
+  characters:   25095767
+  chunk length: min=6 median=954 mean=931.3 max=2000
+  languages:    markdown=1472, python=22323, text=3153
+  BM25:         k1=1.50 b=0.75 n_chunks=26948 avgdl=139.70 vocabulary=73754
   top terms:    ...
 ```
 
@@ -956,14 +960,20 @@ def format_stored_index_summary(loaded: LoadedIndex) -> str:
             f"stemming={tokenizer.get('use_stemming')}"
         ),
         "",
-        format_index_summary(loaded.chunks, loaded.bm25),
+        format_index_summary(
+            loaded.chunks,
+            loaded.bm25,
+            n_files=manifest.n_files,
+        ),
     ]
     return "\n".join(lines)
 ```
 
 Por qué reutiliza `format_index_summary`: ya está probada y muestra archivos,
 chunks, longitudes, idiomas, parámetros BM25 y top terms. No dupliques esa
-lógica.
+lógica. El `n_files=manifest.n_files` explícito es importante: un fichero puede
+tener fingerprint pero no generar ningún chunk (cuerpo vacío o sin contenido
+indexable), así que contar rutas distintas de chunks daría un número menor.
 
 #### `find_chunk`
 
@@ -1252,15 +1262,15 @@ def test_index_rejects_an_invalid_chunk_size(tmp_path: Path) -> None:
 
 ### 3.10 Criterio de aceptación del paso 9
 
-- [ ] `make index` genera `data/processed/` con los tres artefactos.
-- [ ] `make index MAX_CHUNK_SIZE=1200` propaga el tamaño al `Indexer`.
-- [ ] `make stats` muestra fingerprint, archivos, chunks, `avgdl`, `k1`, `b`
+- [x] `make index` genera `data/processed/` con los tres artefactos.
+- [x] `make index MAX_CHUNK_SIZE=1200` propaga el tamaño al `Indexer`.
+- [x] `make stats` muestra fingerprint, archivos, chunks, `avgdl`, `k1`, `b`
       y términos frecuentes.
-- [ ] `make show-chunk CHUNK_ARGS="--chunk_id ... --raw"` devuelve exactamente
+- [x] `make show-chunk CHUNK_ARGS="--chunk_id ... --raw"` devuelve exactamente
       el texto guardado.
-- [ ] `make show-chunk CHUNK_ARGS="--path ... --offset ..."` encuentra el chunk
+- [x] `make show-chunk CHUNK_ARGS="--path ... --offset ..."` encuentra el chunk
       que contiene el offset.
-- [ ] Índice inexistente, chunk inexistente, offset fuera de rango y
+- [x] Índice inexistente, chunk inexistente, offset fuera de rango y
       argumentos ambiguos no producen traceback.
 - [ ] `pytest tests/test_cli.py` y `make lint` en verde.
 
@@ -1339,19 +1349,19 @@ No saltes pasos: cada uno deja un test en verde.
 
 ## 7. Checklist final de la Fase 1
 
-- [ ] `src/indexing/indexer.py` contiene `IndexResult` e `Indexer`.
-- [ ] `src/config.py` contiene las dos rutas por defecto.
-- [ ] `src/cli.py` expone `index`, `stats` y `show_chunk`.
-- [ ] `src/indexing/inspection.py` expone los tres helpers de solo lectura.
-- [ ] `src/__main__.py` convierte errores esperables en mensajes limpios.
-- [ ] `make index` termina en < 5 min (objetivo ~15 s).
-- [ ] `data/processed/` contiene `chunks.jsonl`, `bm25.json.gz` y
+- [x] `src/indexing/indexer.py` contiene `IndexResult` e `Indexer`.
+- [x] `src/config.py` contiene las dos rutas por defecto.
+- [x] `src/cli.py` expone `index`, `stats` y `show_chunk`.
+- [x] `src/indexing/inspection.py` expone los tres helpers de solo lectura.
+- [x] `src/__main__.py` convierte errores esperables en mensajes limpios.
+- [x] `make index` termina en < 5 min (medido 2,31 s en Docker).
+- [x] `data/processed/` contiene `chunks.jsonl`, `bm25.json.gz` y
       `manifest.json`.
-- [ ] `make stats` muestra datos coherentes.
-- [ ] `make show-chunk` devuelve el texto exacto del span.
-- [ ] Todos los chunks cumplen `last - first <= 2000`.
-- [ ] `pytest`, `flake8` y `mypy` en verde.
-- [ ] `docs/PROJECT_STATE.json` y `docs/NEXT_STEPS.md` actualizados.
+- [x] `make stats` muestra datos coherentes.
+- [x] `make show-chunk` devuelve el texto exacto del span.
+- [x] Todos los chunks cumplen `last - first <= 2000`.
+- [x] `pytest`, `flake8` y `mypy` en verde.
+- [x] `docs/PROJECT_STATE.json` y `docs/NEXT_STEPS.md` actualizados.
 
 ---
 
