@@ -15,3 +15,11 @@ Planned contents:
 
 Used by: ``src.cli``, ``src.pipeline``, ``src.indexing``, ``src.retrieval``.
 """
+
+from __future__ import annotations
+
+DEFAULT_CORPUS_DIR = "data/raw/vllm-0.10.1"
+"""Corpus root expected by the subject and the evaluator."""
+
+DEFAULT_INDEX_DIR = "data/processed"
+"""Directory holding the persisted index generation."""

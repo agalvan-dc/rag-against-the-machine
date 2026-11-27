@@ -11,6 +11,13 @@ calls that layer.
 
 from __future__ import annotations
 
+from .corpus import (
+    PreparedCorpus,
+    chunk_and_tokenize,
+    chunker_for_path,
+    collect_chunks,
+    prepare_corpus,
+)
 from .lexical import BM25Index
 from .store import (
     BM25_FILE,
@@ -52,7 +59,12 @@ __all__ = [
     "LoadedIndex",
     "MANIFEST_FILE",
     "TOKENIZER_VERSION",
+    "PreparedCorpus",
     "Tokenizer",
+    "chunk_and_tokenize",
+    "chunker_for_path",
+    "collect_chunks",
+    "prepare_corpus",
     "compute_fingerprint",
     "fingerprint_file",
     "hash_file",

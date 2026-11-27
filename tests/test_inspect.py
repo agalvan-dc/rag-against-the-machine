@@ -7,16 +7,21 @@ from pathlib import Path
 import pytest
 
 from src.chunking import MarkdownChunker, PythonChunker, TextChunker
+from src.indexing.indexer import Indexer
 from src.indexing.inspection import (
     build_preview_report,
     chunker_for_path,
     collect_chunks,
+    find_chunk,
+    format_chunk_detail,
     format_chunk_report,
     format_index_summary,
     format_query_report,
+    format_stored_index_summary,
     preview_text,
 )
 from src.indexing.lexical import BM25Index
+from src.indexing.store import IndexStore
 from src.indexing.tokenizer import Tokenizer
 
 PYTHON_SOURCE = (
@@ -150,6 +155,18 @@ def test_format_index_summary_handles_an_empty_corpus() -> None:
     assert "languages:    -" in report
 
 
+def test_format_index_summary_prefers_the_manifest_file_count(
+    tmp_path: Path,
+) -> None:
+    """An explicit file count wins over the distinct chunk paths."""
+    chunks = collect_chunks(_write_python_file(tmp_path))
+    index = BM25Index.from_chunks(chunks, Tokenizer())
+
+    report = format_index_summary(chunks, index, n_files=3)
+
+    assert "files:        3" in report
+
+
 def test_format_chunk_report_shows_spans_and_truncates(tmp_path: Path) -> None:
     """Chunk rows show spans, paths and a truncation notice."""
     chunks = collect_chunks(_write_python_file(tmp_path), max_chunk_size=60)
@@ -244,3 +261,81 @@ def test_build_preview_report_propagates_missing_paths(tmp_path: Path) -> None:
     """A missing path reaches the caller as ``FileNotFoundError``."""
     with pytest.raises(FileNotFoundError):
         build_preview_report(tmp_path / "missing.md")
+
+
+def test_find_chunk_by_id_and_offset(tmp_path: Path) -> None:
+    """The helper resolves both the stable id and a character offset."""
+    chunks = collect_chunks(_write_python_file(tmp_path), max_chunk_size=60)
+    chunk = chunks[0]
+
+    assert find_chunk(chunks, chunk_id=chunk.chunk_id) == chunk
+    assert find_chunk(
+        chunks,
+        path=chunk.file_path,
+        offset=chunk.first,
+    ) == chunk
+    assert find_chunk(chunks, path=chunk.file_path) == chunk
+
+
+def test_find_chunk_rejects_ambiguous_or_missing_arguments(
+    tmp_path: Path,
+) -> None:
+    """Ambiguous selectors and unknown values fail with clear messages."""
+    chunks = collect_chunks(_write_python_file(tmp_path), max_chunk_size=60)
+    chunk = chunks[0]
+
+    with pytest.raises(ValueError, match="either"):
+        find_chunk(
+            chunks,
+            chunk_id=chunk.chunk_id,
+            path=chunk.file_path,
+        )
+
+    with pytest.raises(ValueError, match="Provide chunk_id or path"):
+        find_chunk(chunks)
+
+    with pytest.raises(ValueError, match="not found"):
+        find_chunk(chunks, chunk_id="chunk-missing")
+
+    with pytest.raises(ValueError, match="No chunks stored"):
+        find_chunk(chunks, path="missing.py")
+
+    with pytest.raises(ValueError, match="not inside any chunk"):
+        find_chunk(
+            chunks,
+            path=chunk.file_path,
+            offset=chunk.last + 10_000,
+        )
+
+
+def test_format_chunk_detail_has_header_and_raw_modes(tmp_path: Path) -> None:
+    """The detailed view exposes the span; raw returns only the text."""
+    chunks = collect_chunks(_write_python_file(tmp_path), max_chunk_size=60)
+    chunk = chunks[0]
+
+    detailed = format_chunk_detail(chunk)
+    raw = format_chunk_detail(chunk, raw=True)
+
+    assert chunk.chunk_id in detailed
+    assert f"[{chunk.first}, {chunk.last})" in detailed
+    assert detailed.endswith(chunk.text)
+    assert raw == chunk.text
+
+
+def test_format_stored_index_summary_reports_the_manifest(
+    tmp_path: Path,
+) -> None:
+    """The stored summary includes fingerprint and corpus statistics."""
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    _write_python_file(corpus)
+    index_dir = tmp_path / "index"
+    Indexer(corpus, index_dir, workers=1).index(progress=False)
+
+    loaded = IndexStore(index_dir).load()
+    report = format_stored_index_summary(loaded)
+
+    assert "Manifest" in report
+    assert loaded.manifest.fingerprint in report
+    assert "Index statistics" in report
+    assert "BM25:" in report

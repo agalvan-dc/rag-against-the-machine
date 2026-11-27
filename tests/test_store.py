@@ -30,7 +30,7 @@ from src.indexing import (
     fingerprint_file,
     hash_file,
 )
-from src.indexing.store import _gzip_bytes
+from src.indexing.artifacts import _gzip_bytes
 from src.utils.io import ensure_dir
 
 PYTHON_TEXT = (

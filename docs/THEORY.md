@@ -1156,6 +1156,8 @@ Notas:
 - `avgdl` nunca debe ser 0; si no hay chunks, devuelve vacío antes de dividir.
 - `idf` se puede precalcular por término al construir, para no recalcular en cada query. Guarda `idf_cache`.
 
+**Implementación del proyecto.** `BM25Index` mantiene los postings en Python puro porque deben serializarse como JSON, pero `search` vectoriza el scoring con NumPy: convierte cada posting list en dos arrays (`chunk_index`, `tf`), acumula todos los términos de la query en un `ndarray` float64 y ordena con `np.lexsort` por score descendente e índice ascendente. Las vistas NumPy se cachean por término y se invalidan al reconstruir el índice. Medido sobre 26.944 chunks y 199 preguntas: 28,4 s → 1,9 s (14,8x) sin cambiar ningún score. El camino escalar de `score(query, chunk_index)` se conserva para depuración y tests.
+
 ### 7.2 BM25F con campos
 
 Si quieres priorizar el path o el nombre de símbolo:
@@ -2063,6 +2065,11 @@ o
 uv run uvicorn src.api:app --host 127.0.0.1 --port 8000
 ```
 
+En Docker, `make serve` es el camino canónico. `compose.yaml` es una capa
+opcional para la demo: añade healthcheck sobre `/health`, `restart`,
+límites de CPU/RAM y un servicio `indexer` one-shot. Se arranca con
+`make compose-up` y se valida con `make compose-config`.
+
 Para la demo:
 
 ```bash
@@ -2085,7 +2092,9 @@ curl -s -X POST http://127.0.0.1:8000/answer \
 
 ### 13.9 Seguridad
 
-- Bind a `127.0.0.1`, no a `0.0.0.0`, salvo que se pida explícitamente.
+- Bind a `127.0.0.1`, no a `0.0.0.0`, salvo que se pida explícitamente. `make serve` publica en `BIND=127.0.0.1` por defecto y Compose publica en `127.0.0.1:${PORT:-8000}`.
+- En Compose, el índice se monta read-only y el contenedor de la API no monta el repositorio completo; para desarrollo se usa `make serve` o un override con bind mount.
+- No expongas el socket de Docker a contenedores de la aplicación; si algún día se añade un proxy para escalar, que sea el único servicio con acceso al puerto público.
 - No hay autenticación; es una API local de demo. Documenta que no debe exponerse a Internet.
 - Limita el tamaño del body (por ejemplo 64 KB) y `k`.
 - No permitas rutas arbitrarias en el body; el servidor solo lee el corpus indexado.
@@ -2275,7 +2284,7 @@ Evalúa 20–30 respuestas manualmente. No uses el `answer` del dataset como ún
 
 | Operación | Límite | Objetivo interno |
 |---|---|---|
-| Index completo | 300 s | < 90 s sin embeddings |
+| Index completo | 300 s | ~15 s sin embeddings |
 | Index con embeddings | 300 s | < 240 s |
 | 200 queries | 90 s | < 10 s |
 | Query individual | — | < 100 ms warm |
@@ -2285,14 +2294,20 @@ Evalúa 20–30 respuestas manualmente. No uses el `answer` del dataset como ún
 
 ### 15.2 Dónde se va el tiempo
 
-Indexación:
+Indexación medida en el corpus local (2.655 archivos indexables, 26.944 chunks, 73.756 términos, 6 núcleos):
 
-1. Recorrer archivos y leer: ~2–5 s.
-2. Parsear AST/Markdown: ~10–30 s.
-3. Tokenizar: ~10–30 s.
-4. Construir postings: ~2–10 s.
-5. Embeddings (si activo): 60–180 s.
-6. Guardar: ~2–5 s.
+| Fase | Antes | Ahora |
+|---|---:|---:|
+| Leer, cortar, tokenizar, contar tf y hashear (`prepare_corpus`) | 90–99 s | 6,8–8,3 s |
+| Construir postings BM25 (`build_from_counts`) | 4,3–4,5 s | 1,85–1,90 s |
+| Guardar `chunks.jsonl` + `bm25.json.gz` | 16,9 s | 6,2 s |
+| **Total** | **96–104 s** | **~15–16 s** |
+
+La ejecución real de cierre sobre `data/raw/vllm-0.10.1` escribió 26.948 chunks de 2.777 archivos (73.754 términos, 3.764.617 tokens) en **2,31 s** con caché de disco caliente, hasta 8 workers y la imagen Docker canónica (Python 3.12). En Python 3.10 el mismo corpus produce 26.944 chunks / 73.756 términos / 3.764.610 tokens por cambios en `tokenize()`, con el mismo fingerprint. La tabla conserva el desglose medido antes, más representativo de una máquina fría.
+
+La lectura, el parseo y la tokenización se reparten entre procesos; cada worker devuelve chunks, conteos y fingerprint del archivo, así que el padre no vuelve a leer el corpus. El guardado solapa la escritura de chunks con la compresión de BM25 en un proceso hijo.
+
+Con embeddings activos se añaden 60–180 s y el presupuesto sube a ~240 s; por eso el bonus es opt-in.
 
 Búsqueda:
 
@@ -2316,14 +2331,18 @@ uv run python -c "import pstats; pstats.Stats('profile.out').sort_stats('cumtime
 
 ### 15.4 Optimizaciones de indexación
 
-- Evita leer dos veces el mismo archivo.
-- Usa `os.scandir`/`Path.rglob` y filtra por extensión antes de leer.
-- Procesa en streaming: no acumules todos los textos de 36 MB si no hace falta.
-- Tokeniza una vez; no tokenices en `search`.
-- Usa `Counter` (C-implementado) para tf.
-- Considera `multiprocessing` para parsear/tokenizar archivos; el overhead de IPC puede superar la ganancia en 36 MB. Mide.
-- No indexes imágenes/binarios.
-- Para embeddings, batch y `torch.set_num_threads`.
+Aplicadas y medidas en este proyecto:
+
+- **Una sola pasada por archivo.** `prepare_corpus` lee, corta, tokeniza, cuenta tf y hashea en el mismo worker. Evita recorrer o leer el corpus dos veces.
+- **Paralelismo determinista.** `ProcessPoolExecutor` con `fork`, `pool.map` ordenado y un máximo de 8 workers; se activa solo a partir de 64 archivos y `workers=1` fuerza la ruta secuencial. Los resultados conservan el orden del walker.
+- **Conteos reutilizados.** `BM25Index.build_from_counts` recibe los `Counter` de los workers y deriva `df` del tamaño de cada posting list, sin recorrer los tokens otra vez.
+- **Tokenizador con fast paths.** Rutas ASCII, escaneo de líneas a nivel C, caché por token y salto de la división de identificadores cuando no hay frontera camelCase.
+- **Chunking barato.** `line_starts` con `re.finditer` y `pos_to_char` con fast path ASCII.
+- **Serialización sin copias.** `_bm25_payload` codifica los postings internos directamente (los tuples se serializan como arrays), `check_circular=False` y gzip nivel 1.
+- **Escritura solapada.** `chunks.jsonl` se escribe en un proceso hijo mientras el padre comprime `bm25.json.gz`, a partir de 512 chunks.
+- **No indexes imágenes/binarios.** El walker filtra por extensión y directorios ignorados.
+- **Embeddings opt-in.** Se calculan por lotes y con `torch.set_num_threads`; nunca en la ruta por defecto.
+- Mide siempre con `time.perf_counter()` alrededor de cada fase: el IPC y la compresión cambian mucho entre máquinas.
 
 ### 15.5 Optimizaciones de retrieval
 

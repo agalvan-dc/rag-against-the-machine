@@ -54,6 +54,9 @@ _STEMMING_SUFFIXES: tuple[str, ...] = (
 _MIN_STEM_REMAINDER = 3
 """A stem must keep at least this many characters after stripping."""
 
+_MAX_CACHE_ENTRIES = 250_000
+"""Upper bound for the per-token cache, so unusual corpora stay bounded."""
+
 
 class Tokenizer:
     """Turn text into searchable terms for both indexing and querying.
@@ -76,126 +79,24 @@ class Tokenizer:
     """
 
     DEFAULT_STOPWORDS: ClassVar[frozenset[str]] = frozenset({
-        "a",
-        "about",
-        "above",
-        "after",
-        "again",
-        "against",
-        "am",
-        "an",
-        "and",
-        "are",
-        "as",
-        "at",
-        "be",
-        "because",
-        "been",
-        "before",
-        "being",
-        "below",
-        "between",
-        "both",
-        "but",
-        "by",
-        "can",
-        "could",
-        "did",
-        "do",
-        "does",
-        "doing",
-        "down",
-        "during",
-        "each",
-        "few",
-        "for",
-        "from",
-        "further",
-        "had",
-        "has",
-        "have",
-        "having",
-        "he",
-        "her",
-        "here",
-        "hers",
-        "herself",
-        "him",
-        "himself",
-        "his",
-        "how",
-        "i",
-        "if",
-        "in",
-        "into",
-        "is",
-        "it",
-        "its",
-        "itself",
-        "just",
-        "me",
-        "more",
-        "most",
-        "my",
-        "myself",
-        "nor",
-        "of",
-        "off",
-        "on",
-        "once",
-        "or",
-        "other",
-        "our",
-        "ours",
-        "ourselves",
-        "out",
-        "over",
-        "own",
-        "same",
-        "she",
-        "should",
-        "so",
-        "some",
-        "such",
-        "than",
-        "that",
-        "the",
-        "their",
-        "theirs",
-        "them",
-        "themselves",
-        "then",
-        "there",
-        "these",
-        "they",
-        "this",
-        "those",
-        "through",
-        "to",
-        "too",
-        "under",
-        "until",
-        "up",
-        "very",
-        "was",
-        "we",
-        "were",
-        "what",
-        "when",
-        "where",
-        "which",
-        "while",
-        "who",
-        "whom",
-        "why",
-        "will",
-        "with",
-        "would",
-        "you",
-        "your",
-        "yours",
-        "yourself",
-        "yourselves",
+        "a", "about", "above", "after", "again", "against",
+        "am", "an", "and", "are", "as", "at", "be",
+        "because", "been", "before", "being", "below", "between",
+        "both", "but", "by", "can", "could", "did", "do", "does",
+        "doing", "down", "during", "each", "few", "for", "from",
+        "further", "had", "has", "have", "having", "he", "her",
+        "here", "hers", "herself", "him", "himself", "his",
+        "how", "i", "if", "in", "into", "is", "it", "its",
+        "itself", "just", "me", "more", "most", "my", "myself",
+        "nor", "of", "off", "on", "once", "or", "other", "our",
+        "ours", "ourselves", "out", "over", "own", "same", "she",
+        "should", "so", "some", "such", "than", "that", "the",
+        "their", "theirs", "them", "themselves", "then", "there",
+        "these", "they", "this", "those", "through", "to", "too",
+        "under", "until", "up", "very", "was", "we", "were", "what",
+        "when", "where", "which", "while", "who", "whom", "why",
+        "will", "with", "would", "you", "your", "yours",
+        "yourself", "yourselves",
     })
     """Natural-language function words removed from search terms."""
 
@@ -218,6 +119,19 @@ class Tokenizer:
         self.stopwords = self.DEFAULT_STOPWORDS | frozenset(extra)
         self.use_stemming = use_stemming
         self.min_stem_length = min_stem_length
+        self._token_cache: dict[str, tuple[str, ...]] = {}
+
+    def copy(self) -> Tokenizer:
+        """Return a fresh tokenizer with the same rules and an empty cache.
+
+        Useful when the same configuration must be sent to worker processes
+        without pickling the potentially large per-token cache.
+        """
+        return Tokenizer(
+            stopwords=self.stopwords,
+            use_stemming=self.use_stemming,
+            min_stem_length=self.min_stem_length,
+        )
 
     def config(self) -> dict[str, object]:
         """Return the JSON-friendly settings that affect tokenisation.
@@ -256,24 +170,62 @@ class Tokenizer:
 
         normalized = normalize_unicode(text)
         tokens: list[str] = []
-        for match in _TOKEN_RE.finditer(normalized):
-            raw = match.group(0)
-            token = raw.lower()
-            if token in self.stopwords or not token.strip("_"):
-                continue
-
-            token = self._apply_stemming(token)
-            tokens.append(token)
-
-            parts = dict.fromkeys(self.split_identifier(raw))
-            for part in parts:
-                if len(part) < 2 or part in self.stopwords:
-                    continue
-                stemmed = self._apply_stemming(part)
-                if stemmed == token:
-                    continue
-                tokens.append(stemmed)
+        cache = self._token_cache
+        for raw in _TOKEN_RE.findall(normalized):
+            variants = cache.get(raw)
+            if variants is None:
+                variants = self._token_variants(raw)
+                if len(cache) < _MAX_CACHE_ENTRIES:
+                    cache[raw] = variants
+            if variants:
+                tokens.extend(variants)
         return tokens
+
+    def _token_variants(self, raw: str) -> tuple[str, ...]:
+        """Return the terms contributed by one raw token.
+
+        The full token comes first, followed by its meaningful identifier
+        parts. Stopwords and empty fragments are removed. The result depends
+        only on the tokenizer configuration, which lets :meth:`tokenize` cache
+        it: natural-language and code tokens repeat heavily across a corpus.
+        """
+        lowered = raw.islower()
+        token = raw if lowered else raw.lower()
+        if token in self.stopwords:
+            return ()
+        if token[0] == "_" and not token.strip("_"):
+            return ()
+
+        use_stemming = self.use_stemming
+        if use_stemming:
+            token = self._apply_stemming(token)
+        variants: list[str] = [token]
+
+        if lowered or token == raw:
+            if "_" not in raw:
+                return (token,)
+            parts = token.split("_")
+        elif (
+            _LOWER_UPPER_RE.search(raw) is None
+            and _ACRONYM_WORD_RE.search(raw) is None
+        ):
+            if "_" not in raw:
+                return (token,)
+            parts = token.split("_")
+        else:
+            parts = self.split_identifier(raw)
+
+        seen: set[str] = set()
+        for part in parts:
+            if len(part) < 2 or part in self.stopwords or part in seen:
+                continue
+            seen.add(part)
+            if use_stemming:
+                part = self._apply_stemming(part)
+            if part == token:
+                continue
+            variants.append(part)
+        return tuple(variants)
 
     def tokenize_query(self, text: str) -> list[str]:
         """Tokenise a query, deduplicating while preserving order.
@@ -317,6 +269,10 @@ class Tokenizer:
         parts: list[str] = []
         for fragment in _IDENTIFIER_SEPARATORS_RE.split(normalized):
             if not fragment:
+                continue
+            lowered = fragment.lower()
+            if lowered == fragment:
+                parts.append(fragment)
                 continue
             spaced = _LOWER_UPPER_RE.sub(r"\1 \2", fragment)
             spaced = _ACRONYM_WORD_RE.sub(r"\1 \2", spaced)
