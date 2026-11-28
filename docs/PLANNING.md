@@ -797,7 +797,9 @@ class Tokenizer:
 
 ### 2.8 `search_dataset`
 
-- [ ] **Objetivo:** batch sobre un JSON.
+- [x] **Objetivo:** batch sobre un JSON.
+
+> Implementado con `SearchPipeline` + `RagCLI.search_dataset`; verificado con 15 tests y ejecución real de 100 preguntas en ~4 s.
 - **Pasos:**
   - Cargar `RagDataset` (answered o unanswered).
   - tqdm.
@@ -1176,7 +1178,7 @@ class Tokenizer:
 
 ### 6.4 `search_dataset`
 
-- [ ] **Objetivo:** batch.
+- [x] **Objetivo:** batch.
 - **Pasos:** `dataset_path`, `k`, `save_directory`.
 - **Aceptación:** JSON y progreso.
 - **Test:** fixtures.

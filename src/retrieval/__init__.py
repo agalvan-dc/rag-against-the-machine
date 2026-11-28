@@ -9,3 +9,9 @@ corpus.
 Optional hybrid ranking, query caching and docs/code routing live in separate
 modules so the default lexical path stays simple and fast.
 """
+
+from __future__ import annotations
+
+from .retriever import Retriever
+
+__all__ = ["Retriever"]

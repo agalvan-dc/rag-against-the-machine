@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "generated_at": "2026-10-26",
-  "last_updated": "2026-11-07",
+  "last_updated": "2026-11-28",
   "project": {
     "name": "rag-against-the-machine",
     "title": "RAG against the machine",
@@ -13,7 +13,7 @@
     "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
     "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
     "current_phase": "phase_2_retrieval",
-    "current_focus": "Fase 0 y Fase 1 completas. El indexado persistente funciona de extremo a extremo: Indexer (src/indexing/indexer.py) orquesta prepare_corpus, BM25Index.build_from_counts e IndexStore.save; la CLI expone index, stats, show_chunk e inspect_chunks; src/config.py centraliza DEFAULT_CORPUS_DIR/DEFAULT_INDEX_DIR; y src/__main__.py convierte OSError/ValueError en 'error: ...' con exit code 1. data/processed/ contiene 26.948 chunks de 2.777 archivos, 73.754 términos y 3.764.617 tokens; la ejecución real en Docker (Python 3.12) midió ~2,3 s (presupuesto 5 min). Suite completa: 288 tests, flake8 y mypy limpios en 69 archivos. Siguiente: Fase 2 (retrieval, search/search_dataset, answer/answer_dataset, evaluate y outputs).",
+    "current_focus": "Fase 0 y Fase 1 completas; Fase 2 avanzada. El indexado persistente funciona de extremo a extremo (Indexer + IndexStore, 26.948 chunks de 2.777 archivos, ~6,6 s en Docker). Retrieval single terminado (Retriever + RagCLI.search) y batch terminado (SearchPipeline + RagCLI.search_dataset): un solo Retriever por batch, ids del dataset conservados, JSON StudentSearchResults escrito de forma atómica y tqdm opcional. make search-dataset procesó 100 preguntas del dataset público de docs en ~4 s. Suite completa: 321 tests, flake8 y mypy limpios en 71 archivos. Siguiente: benchmark de 200 queries y baseline de recall, después answer/answer_dataset, evaluate y outputs.",
     "implementation_started": true,
     "scaffolding_done": true,
     "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
@@ -108,8 +108,8 @@
       "text_chunking": "done",
       "lexical_index_bm25": "done",
       "index_persistence": "done",
-      "retrieval_single": "pending",
-      "retrieval_batch": "pending",
+      "retrieval_single": "done",
+      "retrieval_batch": "done",
       "answer_generation": "pending",
       "cli_fire": "partial",
       "json_outputs": "pending",
@@ -127,9 +127,9 @@
       "http_api": "pending"
     },
     "verification": {
-      "lint": "pass with flake8 + mypy mandatory flags inside Docker (69 source files)",
+      "lint": "pass with flake8 + mypy mandatory flags inside Docker (71 source files), after adding Retriever and the unified retrieval suite",
       "mypy": "pass inside Docker; python_version 3.12 para los stubs de numpy",
-      "pytest": "288 passed, 0 failed. Includes 13 tests/test_indexer.py cases (generation, exact spans, determinism, parallel/sequential equivalence, ranking, validation, missing/empty corpus, single file), 11 CLI cases (index/stats/show_chunk and errors) and the persisted-inspection helpers in tests/test_inspect.py.",
+      "pytest": "321 passed, 0 failed with `make test` (coloured live runner). Adds 15 unified cases in tests/test_dataset.py to the previous 306: valid StudentSearchResults, ids/questions preserved, nested output dir, k=0 without index, empty question, negative k, missing/malformed/wrong-shape dataset, missing index fails once, injected LoadedIndex, per-question error isolation, tqdm toggle, CLI message and a real 100-question public dataset batch in ~4.3 s.",
       "phase1_tests": "288 tests, all passing. Adds the Indexer, CLI index/stats/show_chunk and inspection-helper coverage on top of the 262 phase-1 cases (corpus preparation, parallel/sequential equivalence, build_from_counts, tokenizer cache/copy).",
       "store_tests": "35 passed in tests/test_store.py (layout, chunk/BM25/manifest round-trip, per-file hashes and sizes, stats, determinism, fingerprint stability and sensitivity, empty index, missing index, corrupt/incoherent manifest, unsupported version, fingerprint/n_chunks/n_files mismatch, truncated/checksummed artifact, invalid gzip, invalid BM25 payload, BM25 parameter mismatch, failure before and during swap, backup recovery).",
       "persistence_refactor": "src/indexing/store.py split from 1072 lines into constants.py (23), validation.py (93), hashing.py (32), artifacts.py (198), manifest.py (499) and store.py (436). Public imports from src.indexing and src.indexing.store are unchanged; on-disk format and fingerprints are unchanged.",
@@ -145,7 +145,12 @@
       "bm25_tests": "60 passed in tests/test_bm25.py (postings, df, doc_lengths, avgdl, IDF, hand-computed scores, ranking, ties, k<=0, absent terms, empty index, rebuild, determinism, parameter validation, JSON round-trip).",
       "tokenizer_tests": "29 passed in tests/test_tokenizer.py (NFKC, identifiers, camel/snake/kebab, versions, paths, stopwords, Unicode, query dedup, chunk metadata, config stability and sensitivity).",
       "docs_layout": "README.md en la raíz con enlaces a docs/; docs/PROJECT_STATE.json valida como JSON; docs/NEXT_STEPS.md añadido",
-      "make_help": "pass; 40 targets listed",
+      "make_help": "pass; model-list, model-reset, models-clean, model-search and rm are listed together with the pre-existing targets",
+      "makefile_restyle": "pass; identical container-only targets and commands, colored STEP/OK/NOTE output and V=1 to echo raw commands. Validated with make help and make -n on search/lint/serve/fclean/compose-up/test-index/pipeline.",
+      "pretty_tests": "pass; make test and make test-fast now call tests/run_tests.py with --engine local --color always inside Docker, reusing the live_progress_plugin (per-test feed, progress bar, coloured summary). TEST_ARGS forwards pytest filters; test-live keeps ARGS and a TTY.",
+      "retrieval_single_verification": "pass; 18 tests in tests/test_retrieval.py, make lint clean and make test 306/306 in the canonical Docker image. CLI `search` returns ranked 'path [first:last]' lines or StudentSearchResults JSON with a fresh question_id.",
+      "batch_search_verification": "pass; `make index` rebuilt data/processed (26948 chunks, fingerprint b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9) and `make search-dataset DATASET=data/datasets/UnansweredQuestions/dataset_docs_public.json K=5 SCOPE=UnansweredQuestions` wrote data/output/search_results/UnansweredQuestions/dataset_docs_public.json with the tqdm bar on stderr and the exact 'Saved student_search_results to ...' message. make lint clean (71 files) and make test 321/321, including the real 100-question batch in 4.33 s.",
+      "model_cache_rules": "pass; `make rm` (alias of model-reset) removes only HF_CACHE and re-warms the selected models inside Docker; models-clean rejects empty, / and $HOME paths; model-warmup accepts CSV lists via LLM_MODELS/EMBEDDING_MODELS or the MODEL shortcut; model-list prints six presets; model-search QUERY=\"Qwen3\" LIMIT=5 queried the Hugging Face Hub from the canonical image and printed five model ids with download counts. Verified with make help, make -n on model-warmup/rm/model-search and a real make model-search run; make lint and make test 306/306 still pass.",
       "readme_first_line": "pass; primera línea itálica exacta y README en inglés con todas las secciones del subject",
       "dockerfile_check": "pass; docker buildx build --check sin warnings",
       "docker_build": "pass; imagen rag-against-the-machine:latest (3.11 GB) con torch 2.14.1+cpu. Verificada en Docker rootless 28.1.1: el Makefile pasa USER_UID=0/USER_GID=0 y el Dockerfile omite groupadd/useradd/chown.",
@@ -170,6 +175,15 @@
       "uv.lock",
       "Dockerfile",
       "Makefile (100% container-only)",
+      "Makefile presentation restyled: STEP/OK/NOTE helpers, AT quiet prefix (Q remains the search query argument), SERVE_RUN helper, colored help and V=1 debug mode; no target semantics changed",
+      "Makefile model cache tooling: model-warmup (CSV LLM_MODELS/EMBEDDING_MODELS or MODEL shortcut, presets QWEN_06B/QWEN_17B/QWEN_4B/MINILM/MPNET/BGE_SMALL), models-clean (guarded HF_CACHE removal), model-reset and its rm alias, model-list and model-search (HfApi list_models with QUERY/LIMIT); fclean now points to make rm instead of asking for a manual deletion",
+      "make test / test-fast wired to the coloured live test runner with TEST_ARGS",
+      "src/retrieval/retriever.py Retriever (lazy load, from_loaded injection, BM25 top-k, dedup, span/size guards) + src/retrieval/__init__.py export",
+      "src/cli.py RagCLI.search with plain text and --json output",
+      "tests/test_retrieval.py unified retrieval + CLI-search suite (18 cases)",
+      "src/pipeline.py SearchPipeline (lazy shared Retriever, dataset validation, id preservation, per-question error isolation, tqdm, atomic validated JSON)",
+      "src/cli.py RagCLI.search_dataset wired to SearchPipeline with the subject's CLI flags and saved-path message",
+      "tests/test_dataset.py unified batch-search + CLI suite (15 cases, including slow real-dataset case)",
       "Docker image validated (build + install + lint + test)",
       "data/raw/vllm-0.10.1/ (2585 files)",
       "data/datasets/ (4 public JSON files)",
@@ -217,7 +231,7 @@
     ],
     "artifacts_pending": [
       "README.md: completar Performance analysis y Challenges faced con datos reales",
-      "Implementación real de src/retrieval/, src/generation/, src/pipeline.py",
+      "Implementación real de src/generation/ y del resto de src/pipeline.py (answer_dataset y evaluate)",
       "data/output/ (resultados)",
       "verificar search 200 <90 s y recall@5 tras implementar retrieval"
     ]
@@ -461,6 +475,24 @@
       "decision": "Soportar Docker rootless en el Dockerfile y el Makefile. El Makefile detecta rootless con 'docker info' y pasa USER_UID=0/USER_GID=0; el Dockerfile omite groupadd/useradd/chown en ese caso y termina con USER ${USER_UID}:${USER_GID}. En un daemon rootful se sigue horneando el UID/GID del host. Los targets compose-up y compose-index exportan IMAGE_UID/IMAGE_GID por el mismo motivo.",
       "rationale": "En rootless Docker el root del contenedor ya mapea al usuario del host, mientras que un UID del host como 105433 queda fuera del rango subuid (205433:65536) y chown devuelve EINVAL ('Invalid argument'). Hornear ese UID rompía make install en la máquina de 42. Con 0/0 los ficheros del bind mount siguen perteneciendo al usuario y make install/clean/fclean/compose funcionan sin configuración manual; en rootful el comportamiento anterior se conserva.",
       "status": "accepted"
+    },
+    {
+      "id": "D023",
+      "decision": "Retrieval básico con una sola clase Retriever: carga perezosa y cacheada del índice, search valida k y ataja query vacía/k=0 antes de tocar disco, tokeniza con tokenize_query, pide un pool de k*pool_multiplier, mapea chunks a MinimalSource, deduplica por (file_path, first, last) y recorta a k. from_loaded inyecta un LoadedIndex para tests. RagCLI.search solo formatea: lineas 'path [first:last]' o StudentSearchResults JSON con question_id=str(uuid4()). Los tests de retrieval y de su CLI se unifican en tests/test_retrieval.py; make test usa el corredor coloreado existente.",
+      "rationale": "Cargar el indice por query costaria una descompresion de 6,6 MB y una validacion de 30 MB por pregunta; una instancia por batch basta para el presupuesto de 200 preguntas en 90 s. Los atajos antes de load garantizan que k=0 y query vacia nunca fallen por indice ausente. El path se copia verbatim del Chunk (sin resolve) y el span se revalida antes de emitir porque un solo source >2000 invalida toda la salida. Unificar la suite evita duplicar fixtures entre retrieval y CLI, y reutilizar tests/run_tests.py da salida bonita sin dependencias nuevas. flake8 + mypy limpios y 306/306 tests en Docker.",
+      "status": "accepted"
+    },
+    {
+      "id": "D024",
+      "decision": "Gestionar los modelos desde el Makefile sin borrados manuales: model-reset (alias rm) borra solo HF_CACHE y vuelve a cachear los modelos seleccionados; model-warmup acepta listas CSV en LLM_MODELS y EMBEDDING_MODELS, con MODEL como atajo de un solo LLM; model-list muestra presets y model-search consulta HfApi dentro del contenedor. fclean ya no pide borrar el cache a mano.",
+      "rationale": "Q es el argumento de consulta de make search, así que el prefijo silencioso es AT. Los modelos se eligen por variable y se pueden cachear varios de una vez sin tocar los defaults de src/generation/llm.py ni src/indexing/semantic.py, que deben seguir funcionando con Qwen3-0.6B y all-MiniLM-L6-v2. models-clean rechaza rutas vacías, «/» o $HOME para evitar un rm -rf peligroso, y model-search depende de image para no fallar si la imagen aún no existe.",
+      "status": "accepted"
+    },
+    {
+      "id": "D025",
+      "decision": "SearchPipeline es una clase delgada con un único Retriever compartido: __init__ valida k (negativo rechazado, cero permitido) y no toca disco; run carga y valida RagDataset, itera con tqdm opcional, delega cada pregunta en _search_question y escribe StudentSearchResults con write_json; _output_path deriva el nombre del fichero del basename del dataset y _write revalida el round-trip JSON. Los question_id/question se copian del dataset y solo se aísla ValueError por fila, nunca OSError.",
+      "rationale": "Cargar el índice por pregunta costaría una descompresión de 6,6 MB y una validación de 30 MB cada vez; una instancia por batch basta para el presupuesto de 200 preguntas en 90 s. Generar un uuid por fila rompería el emparejamiento por question_id de la moulinette. k=0 y la query vacía deben producir listas vacías sin leer el índice, por eso esos casos se atajan antes de load. Un índice ausente es un error de configuración y debe fallar una vez con mensaje claro, no convertirse en 100 filas vacías. Los tests comparten un índice diminuto y pueden inyectar Retriever.from_loaded para no depender del disco.",
+      "status": "accepted"
     }
   ],
   "invariants": [
@@ -531,8 +563,18 @@
       "id": "N008",
       "priority": "P0",
       "phase": "2",
+      "status": "in_progress",
       "task": "Implementar retrieval, CLI, search_dataset, answer_dataset, evaluate y outputs.",
-      "acceptance": "Flujo VI.7.2 completo produce JSON válido y la moulinette lo acepta."
+      "acceptance": "Flujo VI.7.2 completo produce JSON válido y la moulinette lo acepta.",
+      "result": "Parcial: Retriever + RagCLI.search (18 tests) y SearchPipeline + RagCLI.search_dataset (15 tests) terminados y verdes; make lint limpio y make test 321/321 en Docker; make search-dataset real sobre 100 preguntas en ~4 s. Quedan answer_dataset, evaluate y los JSON de salida."
+    },
+    {
+      "id": "N012",
+      "priority": "P0",
+      "phase": "2.9-2.10",
+      "status": "pending",
+      "task": "Medir 200 queries con un solo Retriever cargado y capturar el baseline de recall@1/3/5/10 para docs y code.",
+      "acceptance": "200 queries <90 s (p50/p95 registrados) y tabla de recall en PROJECT_STATE.json antes de tocar el modelo."
     },
     {
       "id": "N009",

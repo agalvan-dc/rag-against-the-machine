@@ -1,8 +1,9 @@
 """Command-line interface.
 
 Python Fire exposes one method per command. ``version``, ``inspect_chunks``,
-``index``, ``stats`` and ``show_chunk`` are implemented; retrieval, generation,
-evaluation and ``serve`` are added in later milestones.
+``index``, ``stats``, ``show_chunk`` and ``search`` are implemented;
+batch retrieval, generation, evaluation and ``serve`` are added in later
+milestones.
 
 The CLI only validates the surface, delegates to the indexing layer and
 formats the result. It never writes index artifacts itself.
@@ -13,6 +14,7 @@ Used by: ``src.__main__`` and ``tests.test_cli``.
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import uuid4
 
 from src.chunking import MAX_CHUNK_SIZE
 from src.config import DEFAULT_CORPUS_DIR, DEFAULT_INDEX_DIR
@@ -24,6 +26,9 @@ from src.indexing.inspection import (
     format_stored_index_summary,
 )
 from src.indexing.store import IndexStore
+from src.models import MinimalSearchResults, StudentSearchResults
+from src.pipeline import SearchPipeline
+from src.retrieval import Retriever
 
 
 class RagCLI:
@@ -95,6 +100,85 @@ class RagCLI:
             f"Index: {Path(index_dir).expanduser().as_posix()}",
             format_stored_index_summary(loaded),
         ])
+
+    def search(
+        self,
+        query: str,
+        k: int = 5,
+        index_dir: str = DEFAULT_INDEX_DIR,
+        json: bool = False,
+    ) -> str:
+        """Search the index and format sources for the user or the evaluator.
+
+        Args:
+            query: Raw user question.
+            k: Maximum number of sources to retrieve.
+            index_dir: Directory that contains the index generation.
+            json: Emit a ``StudentSearchResults`` document instead of plain
+                text. A fresh ``question_id`` is generated for the single
+                question.
+
+        Returns:
+            One ``path [first:last]`` line per source, ``\"(no results)\"``
+            when nothing matched, or indented JSON when ``json=True``.
+
+        Raises:
+            ValueError: If ``k`` is negative.
+            FileNotFoundError: If no index exists in ``index_dir``.
+        """
+        sources = Retriever(index_dir).search(query, k)
+        if json:
+            results = StudentSearchResults(
+                search_results=[
+                    MinimalSearchResults(
+                        question_id=str(uuid4()),
+                        question=query,
+                        retrieved_sources=sources,
+                    )
+                ],
+                k=k,
+            )
+            return results.model_dump_json(indent=2)
+        if not sources:
+            return "(no results)"
+        return "\n".join(
+            f"{source.file_path} "
+            f"[{source.first_character_index}:{source.last_character_index}]"
+            for source in sources
+        )
+
+    def search_dataset(
+        self,
+        dataset_path: str,
+        *,
+        k: int = 5,
+        save_directory: str,
+        index_dir: str = DEFAULT_INDEX_DIR,
+        progress: bool = True,
+    ) -> str:
+        """Search a whole dataset and write ``StudentSearchResults`` JSON.
+
+        Args:
+            dataset_path: JSON file with a ``rag_questions`` list.
+            k: Maximum number of sources per question. Zero is valid.
+            save_directory: Directory where the result JSON is written.
+            index_dir: Directory that contains the index generation.
+            progress: Render a tqdm bar while iterating the dataset.
+
+        Returns:
+            A line reporting the path of the saved result file.
+
+        Raises:
+            ValueError: If ``k`` is negative or the dataset is invalid.
+            FileNotFoundError: If the dataset or the index is missing.
+            OSError: If the result cannot be written.
+        """
+        output = SearchPipeline(
+            index_dir,
+            k=k,
+            progress=progress,
+        ).run(dataset_path, save_directory)
+        return f"Saved student_search_results to {output.as_posix()}"
 
     def show_chunk(
         self,

@@ -25,7 +25,7 @@ dist/
 .eggs/
 
 # Generated project data (see make setup-data)
-data/raw/
+#data/raw/
 data/processed/
 data/output/
 data/datasets/
