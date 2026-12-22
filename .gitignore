@@ -12,6 +12,7 @@ ENV/
 .pytest_cache/
 .ruff_cache/
 Testing/
+.opencode
 .coverage
 .coverage.*
 htmlcov/
