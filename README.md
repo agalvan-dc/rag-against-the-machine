@@ -7,13 +7,15 @@ A Retrieval-Augmented Generation (RAG) system that indexes the
 exact passages that answer a question, and generates a grounded answer with
 `Qwen/Qwen3-0.6B` on CPU only.
 
-> **Status:** Phase 0 (environment, Docker, data layout and scaffolding) and
-> Phase 1 (indexing) are complete. `make index` builds `data/processed/` in a
-> few seconds, and `make stats` / `make show-chunk` inspect the persisted
-> generation. Phase 2 (retrieval, generation and evaluation) is the next
-> milestone. Sections marked with `TODO` are filled in as the corresponding
-> milestone in [`docs/PLANNING.md`](docs/PLANNING.md) is validated; the next
-> concrete steps are in [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md).
+> **Status:** Phases 0–2 (environment, indexing, retrieval and local evaluation)
+> are complete and verified in Docker: `make index` builds `data/processed/` in
+> ~2.3 s, and `make stats` / `make show-chunk` inspect the persisted index. On
+> the full vLLM 0.10.1 corpus, public recall@5 is **90.00% docs** and **85.86%
+> code**, with 200 queries in ~4.7 s, `make lint` clean and `make test` 375/375.
+> End-to-end answer generation with `Qwen/Qwen3-0.6B` and bonuses 1–5 are the
+> next milestones. The detailed plan is in
+> [`docs/PLANNING.md`](docs/PLANNING.md); the next concrete steps are in
+> [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md).
 
 ---
 

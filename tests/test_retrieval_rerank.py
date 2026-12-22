@@ -11,7 +11,10 @@ from src.retrieval import Retriever
 @pytest.fixture(scope="module")
 def loaded() -> LoadedIndex:
     """Load the real persisted index once for these cases."""
-    return IndexStore("data/processed").load()
+    try:
+        return IndexStore("data/processed").load()
+    except FileNotFoundError:
+        pytest.skip("run make index first")
 
 
 def test_padded_sources_stay_inside_file_bounds(loaded: LoadedIndex) -> None:

@@ -37,7 +37,7 @@ data/datasets/
 
 # Models and caches
 .cache/
-models/
+/models/
 *.bin
 *.safetensors
 *.gguf

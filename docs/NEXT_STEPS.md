@@ -56,6 +56,14 @@
   - Endurecer generación: presupuesto de tokens real con tokenizer, truncado seguro, fallback limpio, sin tracebacks.
   - Completar los bonuses 1–5 detrás de flags (`serve` sigue stub).
 
+### Auditoría del mandatory, corpus y misses (2026-12-22)
+
+- **Corpus truncado, ya reparado en disco:** `.gitignore` tenía `models/` sin anclar y ocultaba **282 ficheros** de `docs/models/`, `tests/models/` y `vllm/model_executor/models/` (más 7 ignorados por el `.gitignore` del propio upstream). El repo tenía 2585 ficheros frente a los 2874 del tag v0.10.1; eso explicaba 9 misses artificiales en docs y 23 en code (86.00% / 62.63% locales). Se restauraron los 289 ficheros en `tools/vllm-0.10.1` y `data/raw/vllm-0.10.1` y se ancló la regla a `/models/`. **Pendiente en git:** hacer `git add` de esos ficheros para que un checkout limpio conserve el corpus completo.
+- **Gate de integridad:** `make index` debe dar **2777 ficheros, 26948 chunks** y fingerprint `b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9`; `make search-dataset` + `make evaluate` reproducen **90.00% docs / 85.86% code** (10 y 14 misses).
+- **Por qué hay misses y por qué son "perfectas o misses":** el 100 % son de ordenación dentro del top-5 (18/24 tienen chunk válido en el pool BM25 de 100; 1 GT de code es imposible: span de 12 caracteres con IoU máximo 0.009 < 0.05). Con un único source GT por pregunta y umbral duro `IoU >= 0.05`, `recall` es binario por pregunta: o un chunk solapa el span o ninguno lo hace. Techo empírico a `k=100`: 98.00% docs / 98.99% code; 0 misses sin trampa no es alcanzable.
+- **Generalización:** mejoras con señales generales y ablaciones por split (BM25F por campos, `b=0.5` → code 87.88%, híbrido léxico + `0.3·cosine` → docs 92.00% / code 86.87%), sin `max_per_file` agresivo ni reglas por `question_id`.
+- **Hardening:** eliminado el comentario-instruccion de `src/__main__.py` (E265/E501) y `tests/test_retrieval_rerank.py` hace skip si falta `data/processed`. `make lint` (80 archivos) y `make test` (375/375) verdes en Docker tras la restauración.
+
 ---
 
 ## 2. Qué hacer a continuación, en orden

@@ -22,5 +22,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-#Subagentsvalidalo todo y comprueba que la parte base obligatoria esta entera, porque hay misses en el reporte con las preguntas? hay alguna manera de que no haya misses y por otro lado porque o son preguntas perfectas o son misses? quiero generalizar esto para cualquier rango de preguntas no solo las de ejemplo. por otra parte quiero que sigas con el planning y me estimes cuantas horas llevo, cuantas me quedan y por donde deberia de seguir segun el planning

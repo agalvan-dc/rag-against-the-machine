@@ -163,7 +163,10 @@
       "public_code_recall5": 0.8586,
       "index_seconds": 2.31,
       "search_200_seconds": 4.7,
-      "baseline_notes": "Canonical Docker run (make search-dataset + make evaluate, k=5, index fingerprint b30d0f01...): docs 90.00% recall@5 (100q, 10 misses, ~4.5s), code 85.86% recall@5 (99q, 14 misses, ~4.5s). Previous raw-BM25 baseline: docs 87.00% / code 74.75%. 200-query benchmark: ~4.7s in container (~7.6s wall including Docker startup), limit 90s."
+      "baseline_notes": "Canonical Docker run (make search-dataset + make evaluate, k=5, index fingerprint b30d0f01...): docs 90.00% recall@5 (100q, 10 misses, ~4.5s), code 85.86% recall@5 (99q, 14 misses, ~4.5s). Previous raw-BM25 baseline: docs 87.00% / code 74.75%. 200-query benchmark: ~4.7s in container (~7.6s wall including Docker startup), limit 90s.",
+      "corpus_integrity_audit": "2026-12-22: el corpus commiteado (2585 ficheros, 2489 indexables) era un subconjunto truncado del tag v0.10.1 (2874 ficheros, 2777 indexables). Causa raiz: .gitignore:40 tenia 'models/' sin anclar, ignorando 282 ficheros bajo docs/models/, tests/models/ y vllm/model_executor/models/ (mas 7 ignorados por el .gitignore del propio upstream). Eso dejaba 9 GT de docs y 23 de code apuntando a ficheros inexistentes y deprimia el recall local a 86.00% / 62.63%. Restaurados los 289 ficheros del upstream en tools/vllm-0.10.1 y data/raw/vllm-0.10.1 y anclado .gitignore a '/models/'. make index reproduce exactamente 2777 ficheros, 26948 chunks y el fingerprint canonico b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9; make search-dataset + make evaluate reproducen 90.00% docs / 85.86% code.",
+      "miss_analysis": "2026-12-22: los 10 misses docs y 14 code sobre corpus completo son de ordenacion dentro del top-5 (18/24 con chunk valido en el pool BM25 de k*20=100 y 1 GT estructuralmente imposible: 0d29b0e8..., span de 12 caracteres con mejor IoU 0.009 < 0.05). Techo con oracle de ranking: 98.00% docs / 98.99% code a k=100; curva docs 71/89/90/94/96/96/98 y code 55.56/75.76/85.86/90.91/95.96/96.97/98.99 para k=1/3/5/10/20/50/100. Bimodalidad: 1 unico source GT por pregunta, recall binario hits/1 y umbral duro IoU>=0.05; BM25 acierta el archivo (mediana de rango del primer chunk util = 1) pero el top-5 es una apuesta sobre el offset dentro del archivo. Ablaciones generales: b=0.5 -> code 87.88% (docs 90.00%); hibrido 0.3*cosine sobre pool -> docs 92.00% / code 86.87%; max_per_file<=3 y coverage-IDF empeoran fuertemente; semantic-only 72.00% / 51.52%.",
+      "clean_run_hardening": "Se elimino el comentario-instruccion de 462 caracteres en src/__main__.py:26 (flake8 E265/E501) y tests/test_retrieval_rerank.py hace skip si data/processed no existe. Tras restaurar el corpus: make lint (flake8 + mypy, 80 archivos) y make test (375 passed) en Docker. Nota: el binario tools/moulinette.zip es x86-64 y no se puede ejecutar en este host aarch64 via FEX/muvm ('environment variable not found'); la validacion equivocal se hizo con src/evaluation.py, que reproduce los valores canonicos."
     },
     "artifacts_done": [
       "docs/PROJECT_STATE.json",
@@ -242,7 +245,10 @@
       "src/chunking/html_chunker.py (stdlib-only main-content extractor + HtmlChunker + fetch_html/chunk_url), tests/test_html_chunker.py (7 cases)",
       "pyproject.toml [project.optional-dependencies].pdf, uv.lock regenerated (93 packages), Dockerfile uv sync --extra pdf",
       "src/cli.py ingest_pdf / ingest_html + Makefile ingest-pdf / ingest-html + tests/test_cli_ingest.py (4 cases)",
-      "README.md Performance analysis and Challenges faced filled with real measured metrics"
+      "README.md Performance analysis and Challenges faced filled with real measured metrics",
+      "Restauracion de los 289 ficheros faltantes del tag v0.10.1 en tools/vllm-0.10.1 y data/raw/vllm-0.10.1 (corpus completo: 2874 ficheros, 2777 indexables, fingerprint b30d0f01...)",
+      ".gitignore: 'models/' anclado a '/models/' para no ignorar docs/models/, tests/models/ ni vllm/model_executor/models/ dentro del corpus",
+      "tests/test_retrieval_rerank.py: skip automatico cuando data/processed no existe, para que make test pase en checkout limpio"
     ],
     "artifacts_pending": [
       "Validar answer/answer_dataset end-to-end con Qwen/Qwen3-0.6B real (make model-warmup)",
@@ -270,8 +276,10 @@
   "corpus_facts": {
     "source_archive": "tools/vllm-0.10.1/",
     "target_layout_path": "data/raw/vllm-0.10.1/",
-    "total_files": 2585,
-    "size_mb": 26,
+    "total_files": 2874,
+    "indexable_files": 2777,
+    "size_mb": 36,
+    "completeness_gate": "El tag v0.10.1 completo tiene 2874 ficheros fisicos y 2777 indexables; el índice canonico debe tener fingerprint b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9 y 26948 chunks. Un repo limpio debe incluir los 282 ficheros bajo */models/ que .gitignore ocultaba antes del 2026-12-22.",
     "python_files": 1763,
     "markdown_files": 178,
     "other_text_like": "403 json, 71 cu, 66 cuh, 66 sh, 55 yaml, 36 jinja, 31 h, 28 txt, 26 hpp, 24 yml, 21 cpp, 5 toml, 4 cmake",
@@ -530,6 +538,12 @@
       "decision": "Ingestion opcional de PDF y HTML mediante ficheros derivados .md que consumen el walker, chunkers e indexador normales: pdf_file_to_markdown_path usa pdfplumber (texto + tablas) con fallback pypdf y tablas en Markdown (TSV/JSON/skip); html_to_text/HtmlChunker es stdlib-only y elimina nav/footer/scripts/styles/formularios conservando titulos, parrafos, listas y codigo. CLI ingest_pdf/ingest_html y targets make ingest-pdf/ingest-html; extra [project.optional-dependencies].pdf instalado en Docker via uv sync --extra pdf.",
       "rationale": "No se indexan binarios PDF ni HTML crudo: convertir a texto/Markdown derivado reutiliza toda la validacion de spans, tokens y fingerprints sin bifurcar el pipeline mandatory. Las tablas se renderizan en Markdown legible para BM25 y el tokenizer; TSV/JSON sirven de alternativa cuando las celdas son irregulares. El extra de PDF es opcional en pyproject, pero se instala en la imagen para que make ingest-pdf funcione sin pasos manuales.",
       "status": "accepted"
+    },
+    {
+      "id": "D028",
+      "decision": "Anclar la regla de .gitignore a '/models/' (solo el directorio raiz de pesos) y tratar la integridad del corpus como primer gate antes de optimizar retrieval: el corpus v0.10.1 completo debe tener 2874 ficheros fisicos, 2777 indexables, 26948 chunks y fingerprint b30d0f01e98ab61e9c08f41d50ee955a401b33b3f3050e00c68d31e6c30909a9. Las mejoras generales de ranking se seleccionan con ablaciones sobre splits y metricas continuas (MRR, recall@20, rango del primer chunk valido), nunca con reglas por question_id ni leyendo AnsweredQuestions desde src/.",
+      "rationale": "La regla 'models/' sin anclar descarto 282 ficheros del corpus en el commit inicial (incluidos docs/models/pooling_models.md y 170 modelos de vllm/model_executor/models/), deprimiendo el recall local a 86.00%/62.63% y creando 32 misses artificiales. El analysis de los 24 misses reales muestra que son de ordenacion dentro del top-5 (techo 98%/98.99% a k=100) y que 1 GT es imposible por construccion; por tanto 0 misses sin trampa no es alcanzable y el objetivo sano es acercarse al techo con señales generales validadas fuera del set publico.",
+      "status": "accepted"
     }
   ],
   "invariants": [
@@ -554,7 +568,7 @@
     "Leer archivos con UTF-8 errors='replace' cambia offsets si hay bytes inválidos; usar la misma función en index y answer.",
     "Los datasets públicos tienen 1 source por pregunta; no asumir que el privado también (soportar multi-source en evaluate).",
     "No sobreajustar a los 199 archivos GT públicos: el privado probablemente cubre otros archivos.",
-    "El workspace actual tiene 2874 ficheros físicos en data/raw (289 extra, ignorados por .gitignore) frente a los 2585 comprometidos. El test de recuento real deriva el conjunto indexable esperado de la copia de trabajo y exige los mínimos 2585/2489, así que los extras ya no lo hacen fallar.",
+    "Antes del 2026-12-22 solo habia 2585 ficheros comprometidos frente a los 2874 del tag v0.10.1 porque '.gitignore: models/' (sin anclar) ocultaba 282 ficheros en */models/. Ya esta corregido a '/models/'; hay que hacer git add de los 282 ficheros restaurados en tools/vllm-0.10.1 y data/raw/vllm-0.10.1 para que un checkout limpio no repita el problema.",
     "El bonus de embeddings puede exceder los 5 min de indexación si se activa por defecto; mantenerlo opt-in.",
     "uv.lock debe regenerarse tras cambiar pyproject; la imagen usa --frozen.",
     "En Docker rootful el HOME es /home/appuser; en rootless el contenedor corre como root. Los caches viven en /cache/huggingface y /cache/uv, montados desde el host."
@@ -624,6 +638,21 @@
       "result": "Docs 90.00% (10 misses / 100) y code 85.86% (14 misses / 99) con rerank + padding + pool x20, validado en split par/impar y en Docker."
     },
     {
+      "id": "N013",
+      "priority": "P0",
+      "phase": "2",
+      "status": "in_progress",
+      "task": "Confirmar e integrar en git la restauracion del corpus completo (289 ficheros: 282 desbloqueados por '/models/' en .gitignore y 7 ignoreados por el .gitignore del upstream) y repetir gate de fingerprints antes de cualquier tuning.",
+      "acceptance": "git add de los ficheros restaurados en tools/vllm-0.10.1 y data/raw/vllm-0.10.1; make index produce 2777 ficheros / 26948 chunks / fingerprint b30d0f01...; make lint, make test 375/375, make search-dataset + make evaluate reproducen 90.00% / 85.86%."
+    },
+    {
+      "id": "N014",
+      "priority": "P2",
+      "phase": "2",
+      "task": "Evaluar mejoras generales de ranking (BM25F por campos, b=0.5, hibrido léxico+coseno con peso 0.2-0.3, selector de span dentro del archivo) con splits y metricas continuas, sin overfitting ni reglas por pregunta.",
+      "acceptance": "Ablaciones registradas en PROJECT_STATE.json; default mandatory intacto y sin degradar docs/code; objetivo ~95-97% docs / ~92-95% code sin hardcodear."
+    },
+    {
       "id": "N010",
       "priority": "P1",
       "phase": "10",
@@ -687,7 +716,7 @@
     "uv.lock": "Lock reproducible generado (82 paquetes, torch CPU).",
     "Dockerfile": "Imagen CPU con uv, torch CPU, usuario no-root y caches.",
     "Makefile": "install/run/debug/clean/lint/lint-strict + data/index/eval/test + docker-*; todo dentro de Docker.",
-    "tools/vllm-0.10.1/": "Corpus original (26 MB, 2585 archivos).",
+    "tools/vllm-0.10.1/": "Corpus original completo del tag v0.10.1 (36 MB, 2874 archivos, 2777 indexables; 289 restaurados el 2026-12-22).",
     "tools/datasets_public/": "Datasets públicos answered/unanswered docs/code.",
     "tools/moulinette.zip": "Binarios de evaluación local (no usar desde src/).",
     "data/raw/": "Corpus con el path lógico exigido por el grader.",
