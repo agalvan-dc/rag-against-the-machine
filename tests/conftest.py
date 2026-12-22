@@ -1,12 +1,8 @@
-"""Shared pytest fixtures.
+"""Pytest configuration.
 
-Planned fixtures:
-- Temporary corpus/index directories that never touch the real ``data/`` tree.
-- Small synthetic Python, Markdown and text files with known character spans.
-- A pre-built toy index used by retrieval and CLI tests.
-- Helpers to load the public datasets only when an integration test explicitly
-  requests them (skipped when ``data/datasets`` is absent).
-
-Tests must never depend on model downloads, the moulinette or the ground-truth
-answers unless they are explicitly marked ``slow`` or ``integration``.
+Tests stay autonomous: each module builds the tiny synthetic corpus or index
+it needs with ``tmp_path`` / ``tmp_path_factory``, so nothing here touches
+``data/``, downloads a model or reads the ground-truth datasets. The only
+shared integration point is the small index under ``data/processed`` used by
+``test_retrieval_rerank.py``, which is skipped when absent.
 """
