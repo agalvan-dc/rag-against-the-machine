@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "kind": "opencode-project-state",
+  "generatedAt": "2026-12-22T12:11:06.118Z",
+  "openedAt": "2026-12-22T12:11:06.118Z",
+  "updatedAt": "2026-12-22T12:11:06.118Z",
+  "project": {
+    "name": "rag-against-the-machine",
+    "directory": "/home/armandogalvan/Documents/rag-against-the-machine",
+    "git": {
+      "branch": "main",
+      "remote": "git@github.com:agalvan-dc/rag-against-the-machine.git",
+      "dirty": false,
+      "recentCommits": "9df02dd docs\n1075d91 retrieval\n36edefa Merge remote-tracking branch 'refs/remotes/origin/main'\n1988e68 subject\nacd5fd3 test-commit"
+    },
+    "stack": {
+      "node": false,
+      "python": true,
+      "rust": false,
+      "go": false
+    }
+  },
+  "instructionsForAgents": [
+    "Este archivo es contexto compacto del proyecto. Leerlo antes de actuar cuando cambies de agente o inicies trabajo.",
+    "Actualizar campos relevantes si haces cambios estructurales importantes.",
+    "No guardar secretos ni tokens aqui."
+  ],
+  "notes": "",
+  "activeFocus": ""
+}

@@ -52,6 +52,8 @@ class RagCLI:
         corpus_dir: str = DEFAULT_CORPUS_DIR,
         index_dir: str = DEFAULT_INDEX_DIR,
         workers: int | None = None,
+        k1: float = 1.5,
+        b: float = 0.75,
     ) -> str:
         """Build the persisted index and return a readable summary.
 
@@ -61,6 +63,8 @@ class RagCLI:
             index_dir: Destination directory of the generation.
             workers: Processes used by ``prepare_corpus``. ``None`` lets the
                 corpus size decide; ``1`` forces sequential processing.
+            k1: BM25 term-frequency saturation parameter.
+            b: BM25 length-normalisation parameter, between 0 and 1.
 
         Returns:
             A summary with file/chunk counts, vocabulary, token count,

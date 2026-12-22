@@ -35,6 +35,7 @@ from src.models import (
     UnansweredQuestion,
 )
 from src.retrieval import Retriever
+from src.retrieval.retriever import DEFAULT_SEMANTIC_MODEL
 from src.utils.io import read_text, write_json
 
 Question = AnsweredQuestion | UnansweredQuestion
@@ -61,6 +62,8 @@ class SearchPipeline:
         *,
         k: int = 5,
         progress: bool = True,
+        semantic_weight: float = 0.0,
+        semantic_model: str = DEFAULT_SEMANTIC_MODEL,
     ) -> None:
         """Validate the configuration without touching the index.
 
@@ -68,16 +71,23 @@ class SearchPipeline:
             index_dir: Directory that contains the index generation.
             k: Maximum sources per question. ``0`` writes empty source lists.
             progress: Render a tqdm bar while iterating the dataset.
+            semantic_weight: Optional cosine rerank weight; ``0`` keeps the
+                pure lexical default.
+            semantic_model: Embedding model used when ``semantic_weight > 0``.
 
         Raises:
-            ValueError: If ``k`` is negative.
+            ValueError: If ``k`` is negative or ``semantic_weight`` is invalid.
         """
         if k < 0:
             raise ValueError("k must be non-negative.")
         self.index_dir = Path(index_dir).expanduser()
         self.k = k
         self.progress = progress
-        self.retriever = Retriever(self.index_dir)
+        self.retriever = Retriever(
+            self.index_dir,
+            semantic_weight=semantic_weight,
+            semantic_model=semantic_model,
+        )
 
     def run(
         self,

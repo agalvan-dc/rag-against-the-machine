@@ -17,7 +17,9 @@ Used by: ``src.cli`` (single ``search``), ``src.pipeline`` (batch
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
+from typing import Any
 
 from src.chunking import MAX_CHUNK_SIZE, Chunk
 from src.config import DEFAULT_INDEX_DIR
@@ -48,6 +50,12 @@ _IDENTIFIER_RE = re.compile(
 _DEFAULT_CONTEXT_PADDING = 150
 """Caracteres extra a cada lado del chunk para devolver evidencia suficiente."""
 
+DEFAULT_SEMANTIC_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+"""Modelo de embeddings CPU usado solo cuando semantic_weight > 0."""
+
+_DEFAULT_SEMANTIC_MAX_CHARS = 1200
+"""Caracteres del cuerpo del chunk pasados al codificador semántico."""
+
 
 class Retriever:
     """Single-query lexical retrieval over a persisted index generation.
@@ -67,6 +75,13 @@ class Retriever:
         context_padding: Characters added on each side of a selected chunk to
             return a slightly wider evidence window, bounded by the corpus file
             and ``max_chunk_size``.
+        semantic_weight: Optional weight for cosine similarity added to the
+            normalised lexical rerank score. Zero (default) keeps the pure
+            lexical path and never loads the embedding model; a bounded value
+            such as 0.3 acts as a general semantic tie-breaker.
+        semantic_model: Hugging Face id of the CPU embedding model, loaded
+            lazily only when ``semantic_weight > 0``.
+        semantic_max_chars: Maximum characters of each chunk body embedded.
         _loaded: Cached generation, populated by :meth:`_ensure_loaded`.
     """
 
@@ -79,6 +94,10 @@ class Retriever:
         max_per_file: int | None = None,
         pool_multiplier: int = 20,
         context_padding: int = _DEFAULT_CONTEXT_PADDING,
+        semantic_weight: float = 0.0,
+        semantic_model: str = DEFAULT_SEMANTIC_MODEL,
+        semantic_max_chars: int = _DEFAULT_SEMANTIC_MAX_CHARS,
+        semantic_encoder: object | None = None,
     ) -> None:
         """Validate the configuration and store it without touching disk.
 
@@ -93,6 +112,13 @@ class Retriever:
                 least 1.
             context_padding: Evidence window padding per side, from 0 to
                 ``MAX_CHUNK_SIZE``.
+            semantic_weight: Cosine rerank weight between 0 and 1; 0 disables
+                the semantic pass completely.
+            semantic_model: Embedding model used when ``semantic_weight > 0``.
+            semantic_max_chars: Character cap for embedded chunk bodies.
+            semantic_encoder: Optional encoder injection for tests; must
+                expose ``encode(texts, batch_size, normalize_embeddings,
+                show_progress_bar)`` returning a 2-D array-like of unit vectors.
 
         Raises:
             ValueError: If any configuration value is out of range.
@@ -109,6 +135,10 @@ class Retriever:
             raise ValueError(
                 f"context_padding must be between 0 and {MAX_CHUNK_SIZE}."
             )
+        if not 0.0 <= semantic_weight <= 1.0:
+            raise ValueError("semantic_weight must be between 0 and 1.")
+        if semantic_max_chars < 1:
+            raise ValueError("semantic_max_chars must be at least 1.")
 
         self.index_dir = Path(index_dir).expanduser()
         self.tokenizer = tokenizer if tokenizer is not None else Tokenizer()
@@ -116,9 +146,15 @@ class Retriever:
         self.max_per_file = max_per_file
         self.pool_multiplier = pool_multiplier
         self.context_padding = context_padding
+        self.semantic_weight = semantic_weight
+        self.semantic_model = semantic_model
+        self.semantic_max_chars = semantic_max_chars
+        self._semantic_encoder = semantic_encoder
         self._loaded: LoadedIndex | None = None
         self._bounds_loaded: LoadedIndex | None = None
         self._bounds_map: dict[str, tuple[int, int]] = {}
+        self._embeddings_loaded: LoadedIndex | None = None
+        self._embeddings: dict[int, object] = {}
 
     @classmethod
     def from_loaded(
@@ -130,6 +166,10 @@ class Retriever:
         max_per_file: int | None = None,
         pool_multiplier: int = 20,
         context_padding: int = _DEFAULT_CONTEXT_PADDING,
+        semantic_weight: float = 0.0,
+        semantic_model: str = DEFAULT_SEMANTIC_MODEL,
+        semantic_max_chars: int = _DEFAULT_SEMANTIC_MAX_CHARS,
+        semantic_encoder: object | None = None,
     ) -> Retriever:
         """Build a retriever around an already-loaded generation.
 
@@ -145,6 +185,10 @@ class Retriever:
             max_per_file: Optional per-file cap.
             pool_multiplier: Candidate pool size per requested result.
             context_padding: Evidence window padding per side.
+            semantic_weight: Optional cosine rerank weight (0 disables it).
+            semantic_model: Embedding model id for the semantic pass.
+            semantic_max_chars: Character cap for embedded chunk bodies.
+            semantic_encoder: Optional encoder injection for tests.
 
         Returns:
             A retriever backed by ``loaded``.
@@ -155,6 +199,10 @@ class Retriever:
             max_per_file=max_per_file,
             pool_multiplier=pool_multiplier,
             context_padding=context_padding,
+            semantic_weight=semantic_weight,
+            semantic_model=semantic_model,
+            semantic_max_chars=semantic_max_chars,
+            semantic_encoder=semantic_encoder,
         )
         retriever._loaded = loaded
         return retriever
@@ -193,7 +241,80 @@ class Retriever:
 
         hits = loaded.bm25.search(tokens, pool)
         reranked = self._rerank_hits(query, tokens, hits, loaded)
+        if self.semantic_weight > 0:
+            try:
+                reranked = self._apply_semantic(query, hits, reranked, loaded)
+            except Exception as exc:
+                print(f"warning: semantic rerank disabled: {exc}", file=sys.stderr)
         return self._select_sources(reranked, loaded, k)
+
+    def _get_encoder(self) -> Any:
+        """Load the CPU embedding model lazily on first semantic pass."""
+        if self._semantic_encoder is None:
+            from sentence_transformers import SentenceTransformer
+
+            self._semantic_encoder = SentenceTransformer(
+                self.semantic_model, device="cpu"
+            )
+        return self._semantic_encoder
+
+    def _embed(self, texts: list[str]) -> Any:
+        """Return L2-normalised embeddings for ``texts``."""
+        encoder = self._get_encoder()
+        return encoder.encode(
+            texts,
+            batch_size=64,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+
+    def _semantic_scores(
+        self,
+        query: str,
+        chunk_indices: list[int],
+        loaded: LoadedIndex,
+    ) -> list[float]:
+        """Compute cosine similarity between the query and cached chunk vectors."""
+        if self._embeddings_loaded is not loaded:
+            self._embeddings = {}
+            self._embeddings_loaded = loaded
+        missing = [index for index in chunk_indices if index not in self._embeddings]
+        if missing:
+            texts = [
+                loaded.chunks[index].text[: self.semantic_max_chars]
+                for index in missing
+            ]
+            for index, vector in zip(missing, self._embed(texts)):
+                self._embeddings[index] = vector
+        query_vector = self._embed([query])[0]
+        return [float(self._embeddings[index] @ query_vector) for index in chunk_indices]
+
+    def _apply_semantic(
+        self,
+        query: str,
+        hits: list[tuple[int, float]],
+        reranked: list[tuple[int, float]],
+        loaded: LoadedIndex,
+    ) -> list[tuple[int, float]]:
+        """Add a bounded cosine bonus to the normalised lexical rerank score."""
+        if not reranked:
+            return reranked
+        top_base = hits[0][1] or 1.0
+        chunk_indices = [chunk_index for chunk_index, _ in reranked]
+        similarities = self._semantic_scores(query, chunk_indices, loaded)
+        combined = [
+            (
+                chunk_index,
+                score / top_base
+                + self.semantic_weight * similarity
+                - rank * 1e-9,
+            )
+            for rank, ((chunk_index, score), similarity) in enumerate(
+                zip(reranked, similarities)
+            )
+        ]
+        combined.sort(key=lambda item: (-item[1], item[0]))
+        return combined
 
     def _rerank_hits(
         self,
