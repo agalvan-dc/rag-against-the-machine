@@ -2,7 +2,13 @@
 
 > Documento vivo. La versión detallada del plan está en `PLANNING.md` (sección **1.0** para la guía de indexación sin tecnicismos). El estado máquina-legible está en `PROJECT_STATE.json`.
 
-**Última actualización:** 2026-11-07
+**Última actualización:** 2026-12-01
+
+> **Nota de estado:** `PROJECT_STATE.json` es la fuente autoritativa. Las secciones
+> 1–6 de este documento describen principalmente la Fase 1 y estaban desactualizadas
+> en retrieval: `Retriever.search` y `SearchPipeline.search_dataset` ya están
+> terminados (321 tests, flake8 + mypy limpios). Sigue pendiente el baseline de
+> recall, `answer`/`answer_dataset`, `evaluate` y los outputs.
 
 ---
 
@@ -319,3 +325,30 @@ make clean
 3. Generación con Qwen3-0.6B y contexto exacto.
 4. Tuning de recall hasta ≥80 % docs y ≥50 % code en los datasets públicos.
 5. Solo entonces, bonus 1 → 2 → 4 → 3 → 5, cada uno con flag y sin romper el modo por defecto.
+
+---
+
+## 7. Documentación añadida en la sesión 2026-12-01
+
+No hubo cambios de código. Se añadieron dos documentos y sus tareas en `PLANNING.md` (sección 22):
+
+- [`OPTIMIZATIONS.md`](OPTIMIZATIONS.md): análisis priorizado de optimizaciones RAG
+  para exprimir `Qwen/Qwen3-0.6B`. Orden recomendado: baseline y holdout → pesos
+  por campo → cap por archivo → expansión controlada → hybrid/RRF → reranking →
+  prompt. Las cifras de terceros están marcadas como no replicadas localmente.
+- [`WEB_CHUNKING.md`](WEB_CHUNKING.md): **diseño, no implementación**, de un
+  ingestor web con `html.parser`/`urllib`, proyección de texto persistida para
+  HTML, chunker JS/TS sobre código crudo, BFS con límites, corpus `data/raw/web/`
+  e índice `data/processed_web/`.
+
+Consecuencias operativas:
+
+- No se amplió el allowlist de `CorpusWalker` con `.html`/`.js`.
+- `data/processed/` y su fingerprint `b30d0f01…09a9` no se tocaron.
+- `pyproject.toml` y `uv.lock` siguen válidos para `uv sync` / `uv run python -m src`.
+- Las verificaciones previas (321 tests, flake8 + mypy limpios, índice real en
+  2,31 s) siguen siendo las referencias válidas; no se repitieron porque no cambió código.
+
+**Siguiente paso real:** cerrar el baseline de recall (tarea `N012`) antes de
+aplicar cualquier optimización de ranking, y solo implementar el ingestor web si
+se autoriza explícitamente como trabajo futuro (tarea `N014`).

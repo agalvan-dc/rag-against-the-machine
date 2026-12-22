@@ -117,6 +117,11 @@ Chunks target **700–1400 characters**, with a hard cap of **2000** (the
 evaluator's `max_context_length`). Character offsets are half-open
 `[first, last)`, matching Python slicing.
 
+An optional HTML/JS web ingestion path is **designed but not implemented**; see
+[`docs/WEB_CHUNKING.md`](docs/WEB_CHUNKING.md). It would keep web pages in a
+separate `data/raw/web/` corpus and a separate index, so the mandatory vLLM
+fingerprint and the `data/raw/vllm-0.10.1/` source prefix stay unchanged.
+
 ---
 
 ## Retrieval method
@@ -471,6 +476,8 @@ ground-truth datasets are used only for evaluation, never at query time.
 | --- | --- |
 | [`docs/rag.md`](docs/rag.md) | The 42 subject (authoritative requirements). |
 | [`docs/THEORY.md`](docs/THEORY.md) | Full theory: RAG, BM25, chunking, embeddings, Qwen3, evaluation, bonuses. |
+| [`docs/OPTIMIZATIONS.md`](docs/OPTIMIZATIONS.md) | Prioritised RAG optimisation analysis for Qwen3-0.6B; separates vendor claims from local benchmarks. Documentation only. |
+| [`docs/WEB_CHUNKING.md`](docs/WEB_CHUNKING.md) | Design (not implemented) of an HTML/JS web chunker and URL ingestor with a separate optional corpus/index. |
 | [`docs/PLANNING.md`](docs/PLANNING.md) | Chapter-by-chapter plan, acceptance criteria, calendar and the plain-language indexing guide. |
 | [`docs/PROJECT_STATE.json`](docs/PROJECT_STATE.json) | Compact project state for resuming work. |
 | [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md) | Current state and the exact next implementation steps. |
