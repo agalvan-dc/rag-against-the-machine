@@ -150,9 +150,9 @@ recall@5 ≥ 80% (docs) and ≥ 50% (code).
 | --- | --- | --- |
 | Indexing time (2,777 fingerprinted files / 26,948 chunks) | ≤ 300 s | **2.3 s** warm in Docker, **~15–16 s** cold/breakdown |
 | BM25 search (199 public questions) | — | **1.9 s total / 9.6 ms per query** |
-| 200 queries (warm, full pipeline) | ≤ 90 s | `TODO` after retrieval is wired |
-| Recall@5 — docs | ≥ 80% | `TODO` |
-| Recall@5 — code | ≥ 50% | `TODO` |
+| 200 queries (warm, full pipeline) | ≤ 90 s | **4.7 s** in container (~7.6 s including Docker startup) |
+| Recall@5 — docs (100 public answered questions) | ≥ 80% | **90.00%** (10 misses, threshold +10 pp) |
+| Recall@5 — code (99 public answered questions) | ≥ 50% | **85.86%** (14 misses, threshold +35.86 pp) |
 | Max source length | ≤ 2000 chars | enforced by invariant |
 
 Indexing breakdown on the local corpus: fused `prepare_corpus` (chunking +
@@ -204,10 +204,28 @@ fingerprint is identical and the Docker image uses 3.12.
 
 ## Challenges faced
 
-> `TODO` — filled in during implementation. Planned entries: UTF-8 byte columns
-> from `ast`, chunks crossing the 2000-character limit, Qwen3 "thinking" mode,
-> disk/RAM constraints on the campus machines, and recall tuning without
-> overfitting the public datasets.
+- **UTF-8 byte columns vs. character offsets.** `ast` reports byte columns, so
+  `pos_to_char` converts them before slicing; every chunk keeps exact
+  half-open character spans over the UTF-8 `errors="replace"` text used by both
+  indexing and generation.
+- **Chunks exceeding the 2000-character limit.** Large functions, classes or
+  paragraphs are split recursively with `line_windows`, and every emitted
+  `MinimalSource` is re-validated against `max_chunk_size <= 2000`.
+- **Metadata dominating BM25.** `Chunk.search_text` appends `file_path`,
+  `symbol` and `breadcrumb` to the indexed text, so queries naming a file or
+  class made every chunk of that file score almost identically. A bounded
+  query-aware rerank (explicit basename/stem/symbol mentions and identifier
+  matches in the body), a wider candidate pool (`k * 20`) and ~150 characters
+  of evidence padding lifted docs from 87.00% to 90.00% and code from 74.75%
+  to 85.86% recall@5, with a holdout split showing 86–90% on both halves.
+- **Qwen3 "thinking" mode.** The prompt disables thinking so a 0.6B CPU model
+  spends its token budget on the grounded answer instead of internal monologue.
+- **Disk/RAM constraints on campus machines.** `torch` is pinned to the CPU
+  wheel, embeddings stay opt-in, and the index is stored as gzip level 1 JSON.
+- **PDF and HTML ingestion without touching the mandatory corpus.** PDFs are
+  converted to derived Markdown (tables as Markdown, with TSV/JSON fallbacks),
+  and HTML keeps only main content, dropping boilerplate. Both write normal
+  `.md` files that the standard walker, chunkers and index consume verbatim.
 
 ---
 

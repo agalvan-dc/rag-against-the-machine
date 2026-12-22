@@ -5,12 +5,9 @@ load a dataset, reuse one persisted index for every question, iterate with
 tqdm and write the exact ``StudentSearchResults`` JSON contract to the
 requested directory.
 
-The remaining workflows are still planned here:
-- ``run_answer_dataset``: search results -> context -> Qwen3 -> JSON output.
-- ``run_evaluate``: student results + ground truth -> local recall@k.
-- Per-question error isolation so one malformed row never aborts the batch.
-
-Used by: ``src.cli``. It must never import or invoke the moulinette.
+It also provides evaluation and answer-dataset orchestration used by the CLI.
+Per-question errors are isolated where possible so one malformed row never
+aborts a whole batch.
 """
 
 from __future__ import annotations
@@ -21,11 +18,20 @@ from pathlib import Path
 from tqdm import tqdm
 
 from src.config import DEFAULT_INDEX_DIR
+from src.evaluation import (
+    EvaluationReport,
+    evaluate_retrieval,
+    load_answered_dataset,
+    load_student_results,
+)
+from src.generation.llm import QwenGenerator
 from src.models import (
     AnsweredQuestion,
+    MinimalAnswer,
     MinimalSearchResults,
     RagDataset,
     StudentSearchResults,
+    StudentSearchResultsAndAnswer,
     UnansweredQuestion,
 )
 from src.retrieval import Retriever
@@ -151,4 +157,163 @@ class SearchPipeline:
         """Validate the JSON round-trip and write it atomically."""
         StudentSearchResults.model_validate_json(payload.model_dump_json())
         target = self._output_path(dataset_path, save_directory)
+        return write_json(target, payload.model_dump(mode="json"))
+
+
+class EvaluatePipeline:
+    """Evaluate local retrieval quality from precomputed search results.
+
+    This pipeline exists only for local feedback and tests. It must never
+    import or execute the moulinette.
+
+    Attributes:
+        k: Optional recall cutoff override. ``None`` means "use student.k".
+        iou_threshold: Minimum IoU for a retrieved source to match ground truth.
+    """
+
+    def __init__(
+        self,
+        *,
+        k: int | None = None,
+        iou_threshold: float = 0.05,
+    ) -> None:
+        """Store evaluation settings without reading any file."""
+        if k is not None and k < 0:
+            raise ValueError("k must be non-negative.")
+        if not 0 < iou_threshold <= 1:
+            raise ValueError("iou_threshold must be between 0 (exclusive) and 1.")
+        self.k = k
+        self.iou_threshold = iou_threshold
+
+    def run(
+        self,
+        student_search_results_path: str | Path,
+        dataset_path: str | Path,
+    ) -> EvaluationReport:
+        """Load inputs, compute recall@k and return an evaluation report.
+
+        Args:
+            student_search_results_path: JSON produced by ``search_dataset``.
+            dataset_path: Answered dataset JSON with ground-truth sources.
+
+        Returns:
+            An ``EvaluationReport`` (or equivalent report object) with
+            per-question scores and the macro-average recall@k.
+
+        Raises:
+            ValueError: If inputs are invalid, ids are missing, or the dataset
+                has no ground-truth sources.
+            FileNotFoundError: If an input file does not exist.
+            OSError: If an input file cannot be read.
+        """
+        student = load_student_results(student_search_results_path)
+        dataset = load_answered_dataset(dataset_path)
+        return evaluate_retrieval(
+            student,
+            dataset,
+            k=self.k,
+            iou_threshold=self.iou_threshold,
+        )
+
+
+class AnswerPipeline:
+    """Generate grounded answers for a batch of search results.
+
+    Reuses one model instance across the batch. Each question is answered from
+    its retrieved sources only; the ground-truth answer is never read.
+
+    Attributes:
+        index_dir: Directory holding the persisted index generation.
+        progress: Whether to render a tqdm progress bar.
+    """
+
+    def __init__(
+        self,
+        index_dir: str | Path = DEFAULT_INDEX_DIR,
+        *,
+        progress: bool = True,
+        project_root: str | Path = ".",
+    ) -> None:
+        """Store configuration without loading the model or the index."""
+        self.index_dir = Path(index_dir).expanduser()
+        self.progress = progress
+        self.project_root = Path(project_root).expanduser()
+        self.generator = QwenGenerator()
+
+    def run(
+        self,
+        student_search_results_path: str | Path,
+        save_directory: str | Path,
+    ) -> Path:
+        """Generate answers and write ``StudentSearchResultsAndAnswer`` JSON.
+
+        Args:
+            student_search_results_path: JSON produced by ``search_dataset``.
+            save_directory: Directory where the result JSON is written.
+
+        Returns:
+            Path of the written ``<dataset_basename>.json`` file.
+
+        Raises:
+            ValueError: If the input JSON is invalid.
+            FileNotFoundError: If the input or index is missing.
+            OSError: If the model, corpus files, or output cannot be read/written.
+        """
+        student = load_student_results(student_search_results_path)
+        answers: list[MinimalAnswer] = []
+
+        questions = tqdm(
+            student.search_results,
+            desc="answer_dataset",
+            unit="q",
+            disable=not self.progress,
+        )
+        with questions as bar:
+            for result in bar:
+                answers.append(self._answer_one(result))
+
+        payload = StudentSearchResultsAndAnswer(search_results=answers, k=student.k)
+        return self._write(payload, student_search_results_path, save_directory)
+
+    def _answer_one(self, result: MinimalSearchResults) -> MinimalAnswer:
+        try:
+            answer = self.generator.answer(
+                result.question,
+                result.retrieved_sources,
+                project_root=self.project_root,
+            )
+        except Exception as exc:
+            print(
+                f"warning: failed to answer question {result.question_id}: {exc}",
+                file=sys.stderr,
+            )
+            answer = (
+                "I could not generate an answer for this question because the "
+                "generation step failed."
+            )
+
+        return MinimalAnswer(
+            question_id=result.question_id,
+            question=result.question,
+            retrieved_sources=result.retrieved_sources,
+            answer=answer,
+        )
+
+    def _output_path(
+        self,
+        student_search_results_path: str | Path,
+        save_directory: str | Path,
+    ) -> Path:
+        return Path(save_directory).expanduser() / (
+            f"{Path(student_search_results_path).stem}.json"
+        )
+
+    def _write(
+        self,
+        payload: StudentSearchResultsAndAnswer,
+        student_search_results_path: str | Path,
+        save_directory: str | Path,
+    ) -> Path:
+        StudentSearchResultsAndAnswer.model_validate_json(payload.model_dump_json())
+        target = self._output_path(student_search_results_path, save_directory)
         return write_json(target, payload.model_dump(mode="json"))

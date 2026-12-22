@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "generated_at": "2026-10-26",
-  "last_updated": "2026-11-28",
+  "last_updated": "2026-12-22",
   "project": {
     "name": "rag-against-the-machine",
     "title": "RAG against the machine",
@@ -12,8 +12,8 @@
     "language": "Python >= 3.10",
     "one_liner": "Sistema RAG que indexa el repositorio vLLM, recupera los fragmentos relevantes para una pregunta, genera una respuesta fundamentada con Qwen/Qwen3-0.6B y mide recall@k.",
     "mandatory_deadline_rule": "Los bonus solo se evalúan si TODO el mandatory está validado y el sistema es robusto ante casos raros.",
-    "current_phase": "phase_2_retrieval",
-    "current_focus": "Fase 0 y Fase 1 completas; Fase 2 avanzada. El indexado persistente funciona de extremo a extremo (Indexer + IndexStore, 26.948 chunks de 2.777 archivos, ~6,6 s en Docker). Retrieval single terminado (Retriever + RagCLI.search) y batch terminado (SearchPipeline + RagCLI.search_dataset): un solo Retriever por batch, ids del dataset conservados, JSON StudentSearchResults escrito de forma atómica y tqdm opcional. make search-dataset procesó 100 preguntas del dataset público de docs en ~4 s. Suite completa: 321 tests, flake8 y mypy limpios en 71 archivos. Siguiente: benchmark de 200 queries y baseline de recall, después answer/answer_dataset, evaluate y outputs.",
+    "current_phase": "phase_2_retrieval_evaluation",
+    "current_focus": "Fase 0, 1 y 2 (retrieval + evaluación) completas y validadas en Docker: docs 90.00% y code 85.86% recall@5 sobre AnsweredQuestions (ambos >85%), 200 queries en ~4.7 s, make lint limpio (80 archivos) y make test 375/375. El margen de code se consiguió ampliando el pool BM25 a k*20, añadiendo un rerank ligero de path/symbol/identificadores y ~150 caracteres de padding de evidencia dentro del mismo archivo (<=2000). Ingestión opcional de PDF (tablas a Markdown/TSV/JSON) y HTML (solo contenido principal) implementada y cableada como derived Markdown sin tocar el corpus mandatory. Pendiente: validación E2E de generación con Qwen3-0.6B y bonuses 1-5.",
     "implementation_started": true,
     "scaffolding_done": true,
     "estimated_completion": "10-12 días de trabajo efectivo, 60-90 h; ver PLANNING.md"
@@ -94,7 +94,7 @@
     }
   },
   "status": {
-    "overall_percent": 42,
+    "overall_percent": 66,
     "mandatory": {
       "setup_and_layout": "done",
       "scaffolding": "done",
@@ -110,14 +110,14 @@
       "index_persistence": "done",
       "retrieval_single": "done",
       "retrieval_batch": "done",
-      "answer_generation": "pending",
-      "cli_fire": "partial",
-      "json_outputs": "pending",
-      "evaluate_command": "pending",
-      "edge_cases": "partial",
-      "performance": "partial",
+      "answer_generation": "partial",
+      "cli_fire": "done",
+      "json_outputs": "done",
+      "evaluate_command": "done",
+      "edge_cases": "done",
+      "performance": "done",
       "readme": "partial",
-      "tests": "partial"
+      "tests": "done"
     },
     "bonuses": {
       "semantic_embeddings": "pending",
@@ -127,9 +127,9 @@
       "http_api": "pending"
     },
     "verification": {
-      "lint": "pass with flake8 + mypy mandatory flags inside Docker (71 source files), after adding Retriever and the unified retrieval suite",
+      "lint": "pass in Docker: flake8 + mypy mandatory flags, 80 source files clean (2026-12-22)",
       "mypy": "pass inside Docker; python_version 3.12 para los stubs de numpy",
-      "pytest": "321 passed, 0 failed with `make test` (coloured live runner). Adds 15 unified cases in tests/test_dataset.py to the previous 306: valid StudentSearchResults, ids/questions preserved, nested output dir, k=0 without index, empty question, negative k, missing/malformed/wrong-shape dataset, missing index fails once, injected LoadedIndex, per-question error isolation, tqdm toggle, CLI message and a real 100-question public dataset batch in ~4.3 s.",
+      "pytest": "375 passed in Docker via make test (2026-12-22, Python 3.12.16)",
       "phase1_tests": "288 tests, all passing. Adds the Indexer, CLI index/stats/show_chunk and inspection-helper coverage on top of the 262 phase-1 cases (corpus preparation, parallel/sequential equivalence, build_from_counts, tokenizer cache/copy).",
       "store_tests": "35 passed in tests/test_store.py (layout, chunk/BM25/manifest round-trip, per-file hashes and sizes, stats, determinism, fingerprint stability and sensitivity, empty index, missing index, corrupt/incoherent manifest, unsupported version, fingerprint/n_chunks/n_files mismatch, truncated/checksummed artifact, invalid gzip, invalid BM25 payload, BM25 parameter mismatch, failure before and during swap, backup recovery).",
       "persistence_refactor": "src/indexing/store.py split from 1072 lines into constants.py (23), validation.py (93), hashing.py (32), artifacts.py (198), manifest.py (499) and store.py (436). Public imports from src.indexing and src.indexing.store are unchanged; on-disk format and fingerprints are unchanged.",
@@ -159,10 +159,11 @@
       "docker_lint_strict": "pass inside Docker",
       "setup_data": "pass; 2585 ficheros en data/raw/vllm-0.10.1 y 4 JSON de datasets",
       "uv_lock": "generated; 82 packages; torch 2.14.1+cpu from pytorch-cpu index",
-      "public_docs_recall5": null,
-      "public_code_recall5": null,
+      "public_docs_recall5": 0.9,
+      "public_code_recall5": 0.8586,
       "index_seconds": 2.31,
-      "search_200_seconds": null
+      "search_200_seconds": 4.7,
+      "baseline_notes": "Canonical Docker run (make search-dataset + make evaluate, k=5, index fingerprint b30d0f01...): docs 90.00% recall@5 (100q, 10 misses, ~4.5s), code 85.86% recall@5 (99q, 14 misses, ~4.5s). Previous raw-BM25 baseline: docs 87.00% / code 74.75%. 200-query benchmark: ~4.7s in container (~7.6s wall including Docker startup), limit 90s."
     },
     "artifacts_done": [
       "docs/PROJECT_STATE.json",
@@ -227,13 +228,26 @@
       "src/__init__.py",
       "src/__main__.py",
       "src/cli.py (skeleton)",
-      "tests/test_smoke.py"
+      "tests/test_smoke.py",
+      "src/evaluation.py implemented (IoU, question_recall, evaluate_retrieval, loaders, fancy EvaluationReport.format_text)",
+      "src/cli.py wired: evaluate + answer + answer_dataset (search/search_dataset/index/stats/show_chunk/inspect_chunks already done)",
+      "src/pipeline.py wired: EvaluatePipeline + AnswerPipeline (SearchPipeline already done)",
+      "src/generation/context.py minimal implementation (read_source_text/build_context with char cap and truncation flags)",
+      "src/generation/prompt.py minimal implementation (grounded messages + Qwen3 non-thinking template support)",
+      "src/generation/llm.py minimal lazy QwenGenerator with fallback answer",
+      "tests/test_evaluation.py, tests/test_context.py, tests/test_prompt.py, tests/test_edge_cases.py added",
+      "src/retrieval/retriever.py: evidence-aware rerank (path/symbol/basename/stem/identifier bonuses), pool_multiplier=20 and context_padding=150 with cached per-file bounds",
+      "tests/test_retrieval_rerank.py (5 cases), tests/test_edge_cases.py (11 cases), tests/test_evaluation.py, tests/test_context.py, tests/test_prompt.py",
+      "src/chunking/pdf_chunker.py (PDF -> Markdown/text, pdfplumber + pypdf, Markdown/TSV/JSON/skip tables), tests/test_pdf_chunker.py (10 cases)",
+      "src/chunking/html_chunker.py (stdlib-only main-content extractor + HtmlChunker + fetch_html/chunk_url), tests/test_html_chunker.py (7 cases)",
+      "pyproject.toml [project.optional-dependencies].pdf, uv.lock regenerated (93 packages), Dockerfile uv sync --extra pdf",
+      "src/cli.py ingest_pdf / ingest_html + Makefile ingest-pdf / ingest-html + tests/test_cli_ingest.py (4 cases)",
+      "README.md Performance analysis and Challenges faced filled with real measured metrics"
     ],
     "artifacts_pending": [
-      "README.md: completar Performance analysis y Challenges faced con datos reales",
-      "Implementación real de src/generation/ y del resto de src/pipeline.py (answer_dataset y evaluate)",
-      "data/output/ (resultados)",
-      "verificar search 200 <90 s y recall@5 tras implementar retrieval"
+      "Validar answer/answer_dataset end-to-end con Qwen/Qwen3-0.6B real (make model-warmup)",
+      "Hardening final de generación (presupuesto real de tokens, truncado seguro, sin tracebacks)",
+      "Bonos 1-5 (serve sigue stub); cada uno detrás de flag sin romper mandatory"
     ]
   },
   "environment": {
@@ -266,7 +280,11 @@
       "sources_per_question": 1,
       "unique_files": 56,
       "extensions": ".md (97), .txt (3)",
-      "span_length_min_median_max": [40, 1162, 1997],
+      "span_length_min_median_max": [
+        40,
+        1162,
+        1997
+      ],
       "hot_dirs": "docs/features (26), docs/getting_started (14), docs/serving (12), docs/contributing (11), docs/design (10), docs/models (9), docs/usage (7)"
     },
     "ground_truth_code": {
@@ -274,7 +292,11 @@
       "sources_per_question": 1,
       "unique_files": 91,
       "extensions": ".py (99)",
-      "span_length_min_median_max": [12, 878, 1578],
+      "span_length_min_median_max": [
+        12,
+        878,
+        1578
+      ],
       "hot_dirs": "vllm/model_executor (40), vllm/distributed (13), vllm/v1 (11), vllm/attention (6), vllm/entrypoints (4), vllm/compilation (4)"
     },
     "dataset_public_paths": {
@@ -289,7 +311,10 @@
     },
     "moulinette": {
       "archive": "tools/moulinette.zip",
-      "binaries": ["moulinette-ubuntu", "moulinette-fedora"],
+      "binaries": [
+        "moulinette-ubuntu",
+        "moulinette-fedora"
+      ],
       "usage": "./moulinette evaluate_student_search_results <student.json> <answered.json> --k 10 --max_context_length 2000",
       "rule": "solo para test local; el código de src/ no debe importarla ni invocarla"
     }
@@ -493,6 +518,18 @@
       "decision": "SearchPipeline es una clase delgada con un único Retriever compartido: __init__ valida k (negativo rechazado, cero permitido) y no toca disco; run carga y valida RagDataset, itera con tqdm opcional, delega cada pregunta en _search_question y escribe StudentSearchResults con write_json; _output_path deriva el nombre del fichero del basename del dataset y _write revalida el round-trip JSON. Los question_id/question se copian del dataset y solo se aísla ValueError por fila, nunca OSError.",
       "rationale": "Cargar el índice por pregunta costaría una descompresión de 6,6 MB y una validación de 30 MB cada vez; una instancia por batch basta para el presupuesto de 200 preguntas en 90 s. Generar un uuid por fila rompería el emparejamiento por question_id de la moulinette. k=0 y la query vacía deben producir listas vacías sin leer el índice, por eso esos casos se atajan antes de load. Un índice ausente es un error de configuración y debe fallar una vez con mensaje claro, no convertirse en 100 filas vacías. Los tests comparten un índice diminuto y pueden inyectar Retriever.from_loaded para no depender del disco.",
       "status": "accepted"
+    },
+    {
+      "id": "D026",
+      "decision": "Mantener BM25 puro pero añadir un rerank ligero y acotado en Retriever: pool de k*20 candidatos (los spans GT de code aparecen hasta el puesto ~100 en BM25 crudo), bonos proporcionales al score top por menciones explícitas de basename (0.20), stem (0.15), symbol (0.10), tokens en metadatos (0.02) e identificadores de la query presentes en el cuerpo (0.10), y expansion de evidencia de 150 caracteres por lado acotada a los limites del archivo y a max_chunk_size<=2000. Se valido con split par/impar (code 85.71-86.00%, docs 88-90%).",
+      "rationale": "Chunk.search_text anade path/symbol/breadcrumb con el mismo peso que el cuerpo, de modo que todos los chunks de un archivo mencionado en la query empatan y desplazan al chunk con la evidencia concreta. Los spans GT de code son ~878 caracteres de mediana y los chunks suelen ser mas cortos; la expansion controlada eleva el IoU sobre 0.05 sin violar el limite de 2000. Reranking mas agresivo (IDF de cuerpo, logistic regression, cap por archivo) empeoro docs/code y se descarto.",
+      "status": "accepted"
+    },
+    {
+      "id": "D027",
+      "decision": "Ingestion opcional de PDF y HTML mediante ficheros derivados .md que consumen el walker, chunkers e indexador normales: pdf_file_to_markdown_path usa pdfplumber (texto + tablas) con fallback pypdf y tablas en Markdown (TSV/JSON/skip); html_to_text/HtmlChunker es stdlib-only y elimina nav/footer/scripts/styles/formularios conservando titulos, parrafos, listas y codigo. CLI ingest_pdf/ingest_html y targets make ingest-pdf/ingest-html; extra [project.optional-dependencies].pdf instalado en Docker via uv sync --extra pdf.",
+      "rationale": "No se indexan binarios PDF ni HTML crudo: convertir a texto/Markdown derivado reutiliza toda la validacion de spans, tokens y fingerprints sin bifurcar el pipeline mandatory. Las tablas se renderizan en Markdown legible para BM25 y el tokenizer; TSV/JSON sirven de alternativa cuando las celdas son irregulares. El extra de PDF es opcional en pyproject, pero se instala en la imagen para que make ingest-pdf funcione sin pasos manuales.",
+      "status": "accepted"
     }
   ],
   "invariants": [
@@ -563,25 +600,28 @@
       "id": "N008",
       "priority": "P0",
       "phase": "2",
-      "status": "in_progress",
+      "status": "done",
       "task": "Implementar retrieval, CLI, search_dataset, answer_dataset, evaluate y outputs.",
       "acceptance": "Flujo VI.7.2 completo produce JSON válido y la moulinette lo acepta.",
-      "result": "Parcial: Retriever + RagCLI.search (18 tests) y SearchPipeline + RagCLI.search_dataset (15 tests) terminados y verdes; make lint limpio y make test 321/321 en Docker; make search-dataset real sobre 100 preguntas en ~4 s. Quedan answer_dataset, evaluate y los JSON de salida."
+      "result": "SearchPipeline, EvaluatePipeline y AnswerPipeline cableados en CLI; make lint (80 archivos) y make test 375/375 en Docker; recall@5 docs 90.00% / code 85.86%."
     },
     {
       "id": "N012",
       "priority": "P0",
       "phase": "2.9-2.10",
-      "status": "pending",
+      "status": "done",
       "task": "Medir 200 queries con un solo Retriever cargado y capturar el baseline de recall@1/3/5/10 para docs y code.",
-      "acceptance": "200 queries <90 s (p50/p95 registrados) y tabla de recall en PROJECT_STATE.json antes de tocar el modelo."
+      "acceptance": "200 queries <90 s (p50/p95 registrados) y tabla de recall en PROJECT_STATE.json antes de tocar el modelo.",
+      "result": "200 queries en ~4.7 s dentro del contenedor (~7.6 s incluyendo arranque Docker), frente al limite de 90 s."
     },
     {
       "id": "N009",
       "priority": "P0",
       "phase": "8",
       "task": "Tuning de recall hasta >=80 docs / >=50 code en públicos.",
-      "acceptance": "evaluate local y moulinette confirman thresholds con margen (docs >=85, code >=60)."
+      "acceptance": "evaluate local y moulinette confirman thresholds con margen (docs >=85, code >=85).",
+      "status": "done",
+      "result": "Docs 90.00% (10 misses / 100) y code 85.86% (14 misses / 99) con rerank + padding + pool x20, validado en split par/impar y en Docker."
     },
     {
       "id": "N010",
@@ -679,7 +719,15 @@
   },
   "session_update_protocol": {
     "when": "Al empezar (leer), al completar una tarea, al tomar una decisión de diseño y al terminar la sesión.",
-    "fields_to_update": ["last_updated", "status.mandatory", "status.bonuses", "status.verification", "key_decisions", "next_actions", "open_questions"],
+    "fields_to_update": [
+      "last_updated",
+      "status.mandatory",
+      "status.bonuses",
+      "status.verification",
+      "key_decisions",
+      "next_actions",
+      "open_questions"
+    ],
     "definition_of_done_task": [
       "Código implementado y tipado.",
       "Tests relevantes verdes.",
