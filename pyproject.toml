@@ -28,6 +28,13 @@ dependencies = [
     "uvicorn[standard]>=0.29.0,<1",
 ]
 
+[project.optional-dependencies]
+# Optional ingestion extras; the mandatory pipeline never imports them.
+pdf = [
+    "pdfplumber>=0.11.0,<1",
+    "pypdf>=5.0.0,<7",
+]
+
 [dependency-groups]
 dev = [
     "flake8>=7.0.0,<8",

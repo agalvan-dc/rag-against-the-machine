@@ -106,6 +106,9 @@ INDEX_ARGS     ?=
 SEARCH_ARGS    ?=
 STATS_ARGS     ?=
 CHUNK_ARGS     ?=
+INGEST_SOURCE  ?=
+INGEST_DERIVED ?= data/derived
+TABLE_MODE     ?= markdown
 
 # Mypy flags mandated by rag.md Chapter V.2.
 MYPY_FLAGS = --warn-return-any \
@@ -334,6 +337,23 @@ show-chunk: image ## Show a chunk: make show-chunk CHUNK_ARGS="--chunk_id ID"
 inspect-chunks: image ## Preview chunking and BM25 without persisting
 	$(call STEP,Building in-memory preview)
 	$(AT)$(DOCKER_RUN) $(APP) inspect_chunks $(CHUNK_ARGS)
+
+ingest-pdf: image ## Convert PDFs to derived Markdown: make ingest-pdf INGEST_SOURCE=... [TABLE_MODE=markdown]
+	$(AT)if [ -z "$(strip $(INGEST_SOURCE))" ]; then \
+		printf '$(RED)usage:$(RESET) make ingest-pdf INGEST_SOURCE=<pdf|dir> [INGEST_DERIVED=data/derived] [TABLE_MODE=markdown]\n' >&2; exit 2; \
+	fi
+	$(call STEP,Converting PDFs to Markdown)
+	$(AT)$(DOCKER_RUN) $(APP) ingest_pdf "$(INGEST_SOURCE)" "$(INGEST_DERIVED)" \
+		--table_mode "$(TABLE_MODE)"
+	$(call OK,Derived Markdown under $(INGEST_DERIVED))
+
+ingest-html: image ## Extract main HTML content: make ingest-html INGEST_SOURCE=...
+	$(AT)if [ -z "$(strip $(INGEST_SOURCE))" ]; then \
+		printf '$(RED)usage:$(RESET) make ingest-html INGEST_SOURCE=<html|dir> [INGEST_DERIVED=data/derived]\n' >&2; exit 2; \
+	fi
+	$(call STEP,Extracting HTML main content)
+	$(AT)$(DOCKER_RUN) $(APP) ingest_html "$(INGEST_SOURCE)" "$(INGEST_DERIVED)"
+	$(call OK,Derived Markdown under $(INGEST_DERIVED))
 
 search: image ## Single query: make search Q="..." K=5
 	$(AT)if [ -z "$(strip $(Q))" ]; then \

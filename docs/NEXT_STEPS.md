@@ -2,13 +2,7 @@
 
 > Documento vivo. La versión detallada del plan está en `PLANNING.md` (sección **1.0** para la guía de indexación sin tecnicismos). El estado máquina-legible está en `PROJECT_STATE.json`.
 
-**Última actualización:** 2026-12-01
-
-> **Nota de estado:** `PROJECT_STATE.json` es la fuente autoritativa. Las secciones
-> 1–6 de este documento describen principalmente la Fase 1 y estaban desactualizadas
-> en retrieval: `Retriever.search` y `SearchPipeline.search_dataset` ya están
-> terminados (321 tests, flake8 + mypy limpios). Sigue pendiente el baseline de
-> recall, `answer`/`answer_dataset`, `evaluate` y los outputs.
+**Última actualización:** 2026-12-22
 
 ---
 
@@ -43,9 +37,24 @@
 
 ### Lo que falta para cerrar la Fase 1
 
-**Nada: la Fase 1 está cerrada de extremo a extremo.** Los pasos 1 a 10 están terminados y el índice persistente se puede construir, inspeccionar y consultar por span. `make index` genera `data/processed/`; `make stats` resume manifest, archivos, chunks, idiomas, parámetros BM25 y top terms; `make show-chunk` devuelve el texto exacto por `--chunk_id` o por `--path` + `--offset`. La suite completa está en **288 tests** y el corpus real se indexa en **2,31 s** en la imagen Docker, con un presupuesto obligatorio de 5 minutos.
+**Nada: la Fase 1 está cerrada de extremo a extremo.** El índice persistente se puede construir, inspeccionar y consultar por span. `make index` genera `data/processed/`; `make stats` y `make show-chunk` funcionan.
 
-El trabajo restante ya pertenece a la **Fase 2 (retrieval)**: tokenizar la query con el mismo `Tokenizer`, puntuar con `BM25Index.search`, mapear los chunks a `MinimalSource` y añadir `search`, `search_dataset`, `answer`, `answer_dataset` y `evaluate`. `src/api.py` sigue siendo un stub, así que `make serve` y `make compose-up` todavía no sirven peticiones.
+### Estado real de Fase 2 / 3 (actualizado 2026-12-22)
+
+- **Hecho:** `Retriever` + `search`, `SearchPipeline` + `search_dataset`, `evaluate` local (IoU >= 0.05, recall@k macro por pregunta), `EvaluatePipeline`, `AnswerPipeline`, wiring CLI de `answer`/`answer_dataset`, rerank ligero + expansión de evidencia, e ingestión opcional de PDF/HTML.
+- **Resultado público validado en Docker (`make search-dataset` + `make evaluate`, índice `data/processed/`, k=5):**
+  - Docs (`AnsweredQuestions/dataset_docs_public.json`, 100 preguntas): **90.00% recall@5**, 10 misses, ~4.5 s.
+  - Code (`AnsweredQuestions/dataset_code_public.json`, 99 preguntas): **85.86% recall@5**, 14 misses, ~4.5 s.
+  - Ambos por encima del 85% y con margen holgado sobre el mínimo obligatorio (80% docs / 50% code).
+- **Benchmark 200 queries:** ~4.7 s dentro del contenedor (~7,6 s incluyendo arranque de Docker), frente al límite de 90 s.
+- **Validación canónica:** `make lint` (flake8 + mypy, 80 archivos) y `make test` (**375 passed**) en Docker.
+- **Ingestión opcional (no altera el corpus mandatory):**
+  - `make ingest-pdf INGEST_SOURCE=<pdf|dir> [INGEST_DERIVED=data/derived] [TABLE_MODE=markdown|tsv|json|skip]` → convierte PDF a `.md` derivado con `pdfplumber` (texto + tablas) y fallback `pypdf`; después se indexa con `make index CORPUS_DIR=...`.
+  - `make ingest-html INGEST_SOURCE=<html|dir> [INGEST_DERIVED=data/derived]` → conserva `main`/`article`, títulos, párrafos, listas y código; descarta `nav`, `footer`, `script`, `style`, formularios y anuncios.
+- **Pendiente:**
+  - Validar `answer`/`answer_dataset` end-to-end con `Qwen/Qwen3-0.6B` real (`make model-warmup`).
+  - Endurecer generación: presupuesto de tokens real con tokenizer, truncado seguro, fallback limpio, sin tracebacks.
+  - Completar los bonuses 1–5 detrás de flags (`serve` sigue stub).
 
 ---
 
@@ -323,32 +332,5 @@ make clean
 1. Retrieval single y batch con `MinimalSource`.
 2. `search_dataset`, `answer_dataset`, `evaluate` y los JSON de salida.
 3. Generación con Qwen3-0.6B y contexto exacto.
-4. Tuning de recall hasta ≥80 % docs y ≥50 % code en los datasets públicos.
+4. [x] Tuning de recall: 90.00% docs y 85.86% code en los datasets públicos (≥85% ambos).
 5. Solo entonces, bonus 1 → 2 → 4 → 3 → 5, cada uno con flag y sin romper el modo por defecto.
-
----
-
-## 7. Documentación añadida en la sesión 2026-12-01
-
-No hubo cambios de código. Se añadieron dos documentos y sus tareas en `PLANNING.md` (sección 22):
-
-- [`OPTIMIZATIONS.md`](OPTIMIZATIONS.md): análisis priorizado de optimizaciones RAG
-  para exprimir `Qwen/Qwen3-0.6B`. Orden recomendado: baseline y holdout → pesos
-  por campo → cap por archivo → expansión controlada → hybrid/RRF → reranking →
-  prompt. Las cifras de terceros están marcadas como no replicadas localmente.
-- [`WEB_CHUNKING.md`](WEB_CHUNKING.md): **diseño, no implementación**, de un
-  ingestor web con `html.parser`/`urllib`, proyección de texto persistida para
-  HTML, chunker JS/TS sobre código crudo, BFS con límites, corpus `data/raw/web/`
-  e índice `data/processed_web/`.
-
-Consecuencias operativas:
-
-- No se amplió el allowlist de `CorpusWalker` con `.html`/`.js`.
-- `data/processed/` y su fingerprint `b30d0f01…09a9` no se tocaron.
-- `pyproject.toml` y `uv.lock` siguen válidos para `uv sync` / `uv run python -m src`.
-- Las verificaciones previas (321 tests, flake8 + mypy limpios, índice real en
-  2,31 s) siguen siendo las referencias válidas; no se repitieron porque no cambió código.
-
-**Siguiente paso real:** cerrar el baseline de recall (tarea `N012`) antes de
-aplicar cualquier optimización de ranking, y solo implementar el ingestor web si
-se autoriza explícitamente como trabajo futuro (tarea `N014`).

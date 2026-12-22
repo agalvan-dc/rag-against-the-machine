@@ -29,7 +29,6 @@
 18. [Defensa, recode y preguntas típicas](#18-defensa-recode-y-preguntas-típicas)
 19. [Glosario](#19-glosario)
 20. [Referencias](#20-referencias)
-21. [Optimizaciones e ingesta web (documentos derivados)](#21-optimizaciones-e-ingesta-web-documentos-derivados)
 
 ---
 
@@ -45,8 +44,6 @@
 | Al implementar respuestas | 12 |
 | Al atacar bonus | 8, 9, 10, 11, 13 |
 | Antes de la defensa | 14, 15, 16, 17, 18 |
-| Antes de tunear retrieval | 21 y `OPTIMIZATIONS.md` |
-| Al diseñar ingesta web | 21 y `WEB_CHUNKING.md` |
 
 ### 0.2 Regla de oro
 
@@ -2819,38 +2816,6 @@ Validación temprana, excepciones propias, `try/except` en bordes, mensajes a st
 - `rag.md` (subject), `tools/ev.md` (moulinette).
 - Dataset público en `tools/datasets_public/`.
 - Métricas de recuperación: https://en.wikipedia.org/wiki/Evaluation_measures_(information_retrieval)
-
----
-
-## 21. Optimizaciones e ingesta web (documentos derivados)
-
-Este documento cubre la teoría base del mandatory y los bonus. El análisis
-aplicado y el diseño web viven en dos ficheros hermanos, para no mezclar
-decisiones ya validadas con propuestas aún no medidas:
-
-- [`OPTIMIZATIONS.md`](OPTIMIZATIONS.md) prioriza las mejoras de retrieval y de
-  generación para `Qwen/Qwen3-0.6B`: baseline y holdout, pesos por campo, cap por
-  archivo, expansión controlada, hybrid con RRF, reranking, contextual retrieval
-  sin LLM, late chunking, query rewriting condicionado, caché y prompt corto.
-  Las cifras externas se tratan como hipótesis, no como resultados locales.
-- [`WEB_CHUNKING.md`](WEB_CHUNKING.md) describe —**solo en papel**— cómo ingestar
-  URLs con `html.parser`/`urllib`, persistir una proyección de texto para HTML,
-  chunker JS/TS sobre código crudo y mantener un corpus/índice web separado.
-  El índice mandatory, su fingerprint y el allowlist por defecto no se tocan.
-
-Regla derivada: la teoría de las secciones 3–7 manda sobre el default; las palancas
-de `OPTIMIZATIONS.md` entran solo con medición local, y el diseño de
-`WEB_CHUNKING.md` no existe en código hasta que se planifique e implemente como
-capa opcional.
-
-### Referencias añadidas
-
-- Anthropic, *Contextual Retrieval*: https://www.anthropic.com/research/contextual-retrieval
-- Jina AI, *Late Chunking*: https://jina.ai/news/late-chunking-in-long-context-embedding-models/ — arXiv https://arxiv.org/abs/2409.04701
-- Cormack, Clarke & Büttcher, *Reciprocal Rank Fusion*: https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf
-- Deb et al., *RRF reconsidered*: https://doi.org/10.1145/3596512
-- Practical Logix, *Enterprise RAG Architecture Playbook* (2026): https://www.practicallogix.com/the-enterprise-rag-architecture-playbook-patterns-for-production/
-- NKK Innovations, *Production RAG Guide*: https://nkkinnovations.com/ai-forge/spotlight/production-rag-guide
 
 ---
 

@@ -49,10 +49,11 @@ COPY --from=uv /uv /uvx /bin/
 WORKDIR /app
 
 # Dependency layer: only invalidated when pyproject.toml or uv.lock changes.
-# --no-install-project keeps this layer independent from src/.
+# The `pdf` extra unlocks optional PDF/table ingestion; mandatory indexing never
+# imports it. --no-install-project keeps this layer independent from src/.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/cache/uv,sharing=locked \
-    uv sync --frozen --all-groups --no-install-project
+    uv sync --frozen --all-groups --extra pdf --no-install-project
 
 # The application user is created after the dependency layer so changing the
 # host UID/GID does not invalidate the expensive torch download.

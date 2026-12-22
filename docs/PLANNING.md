@@ -31,7 +31,6 @@
 19. [Comandos de referencia](#19-comandos-de-referencia)
 20. [Riesgos y mitigaciones](#20-riesgos-y-mitigaciones)
 21. [Recode drills y guion de defensa](#21-recode-drills-y-guion-de-defensa)
-22. [Documentación de optimizaciones e ingesta web (solo diseño)](#22-documentación-de-optimizaciones-e-ingesta-web-solo-diseño)
 
 ---
 
@@ -2297,57 +2296,6 @@ make docker-lint
 - **¿Cómo evitas alucinaciones?** Contexto obligatorio, citas, greedy, fallback.
 - **¿Bonus?** Semantic, hybrid, incremental, cache, API.
 - **¿Qué mejorarías?** Cross-encoder rerank, more docs, query expansion, better code tokenizer.
-
----
-
-## 22. Documentación de optimizaciones e ingesta web (solo diseño)
-
-> **Objetivo de esta sesión:** dejar analizadas y documentadas las optimizaciones
-> RAG aplicables a `Qwen/Qwen3-0.6B` y el diseño de un chunker/ingestor web.
-> **No se implementa código.** No se tocan `src/`, `tests/`, `pyproject.toml` ni
-> `uv.lock`. Las tareas de código quedan registradas como pendientes para cuando
-> el mandatory esté cerrado.
-
-### 22.1 Análisis de optimizaciones priorizadas
-
-- [x] **Objetivo:** priorizar palancas con impacto real sobre recall/latencia, con coste, riesgo y aplicabilidad al repo.
-- **Pasos:**
-  - Leer el estado real (`PROJECT_STATE.json`) y el código de retrieval/chunking.
-  - Separar mejoras medidas localmente de métricas reportadas por terceros.
-  - Clasificar en P0/P1/P2/P3 y definir protocolo de experimentos.
-- **Aceptación:** `docs/OPTIMIZATIONS.md` existe, distingue vendor claims de benchmarks locales y no promete mejoras no medidas.
-- **Test:** revisión del documento y de los enlaces; JSON de estado válido.
-- **Estado:** documentado. `public_docs_recall5` y `public_code_recall5` siguen `null`; el baseline es el primer trabajo pendiente.
-- **Estimación:** 2 h.
-
-### 22.2 Diseño del chunker/ingestor web
-
-- [x] **Objetivo:** documentar cómo ingestar URLs/páginas web y preparar su información para indexación sin romper el corpus mandatory.
-- **Pasos:**
-  - Definir extracción HTML con `html.parser` y proyección de texto persistida.
-  - Definir chunker estructural JS/TS sobre el código crudo.
-  - Definir fetcher inyectable, BFS, límites, dedupe, corpus e índice separados.
-  - Reglar criterios de aceptación, riesgos y comandos propuestos.
-- **Aceptación:** `docs/WEB_CHUNKING.md` existe; deja claro que **no está implementado**, que no se amplía el allowlist por defecto y que los spans son exactos contra el fichero stored.
-- **Test:** revisión del documento; verificar que no aparecen módulos nuevos en `src/`.
-- **Estado:** documentado. Los módulos `src/web/`, `src/chunking/html_chunker.py`, `src/chunking/javascript_chunker.py` y los comandos Fire son propuestas futuras.
-- **Estimación:** 2 h.
-
-### 22.3 Implementación futura (pendiente, no autorizada en esta sesión)
-
-- [ ] **Objetivo:** convertir el diseño en código opcional sin alterar el pipeline mandatory.
-- **Pasos:** tests con fetcher falso → extractores → chunkers → ingestor → CLI/Makefile → verificación de fingerprint.
-- **Aceptación:** los ocho criterios de `docs/WEB_CHUNKING.md`, sección 8.
-- **Test:** `make lint`, `make test`, `make index` antes/después con fingerprint idéntico.
-- **Estimación:** 1–2 días.
-
-### 22.4 Mejoras de retrieval pendientes derivadas del análisis
-
-- [ ] **Objetivo:** ejecutar el protocolo de `docs/OPTIMIZATIONS.md` una vez exista `evaluate`.
-- **Pasos:** baseline recall → train/holdout → pesos por campo → cap por archivo → expansión → hybrid/RRF → rerank → prompt.
-- **Aceptación:** tabla de ablations en `PROJECT_STATE.json`; default sin regresiones.
-- **Test:** `evaluate` + moulinette en local; `make lint` y `make test`.
-- **Estimación:** 4–8 h.
 
 ---
 
