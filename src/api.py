@@ -29,16 +29,22 @@ def create_app(
     model_name: str = "Qwen/Qwen3-0.6B",
 ) -> Any:
     """Create the FastAPI application (lazy import, optional dependency)."""
-    ...
+    raise NotImplementedError("Bonus 5: local HTTP API is not implemented yet")
 
 
-def health() -> dict[str, object]: ...
+def health() -> dict[str, object]:
+    """Report readiness and the loaded index fingerprint."""
+    raise NotImplementedError("Bonus 5: local HTTP API is not implemented yet")
 
 
-def search_endpoint(query: str, k: int = 5) -> dict[str, object]: ...
+def search_endpoint(query: str, k: int = 5) -> dict[str, object]:
+    """Search endpoint returning MinimalSearchResults."""
+    raise NotImplementedError("Bonus 5: local HTTP API is not implemented yet")
 
 
-def answer_endpoint(query: str, k: int = 5) -> dict[str, object]: ...
+def answer_endpoint(query: str, k: int = 5) -> dict[str, object]:
+    """Answer endpoint returning MinimalAnswer."""
+    raise NotImplementedError("Bonus 5: local HTTP API is not implemented yet")
 
 
 def serve(
@@ -48,4 +54,4 @@ def serve(
     index_dir: str = DEFAULT_INDEX_DIR,
 ) -> None:
     """Run the local API server (uvicorn)."""
-    ...
+    raise NotImplementedError("Bonus 5: local HTTP API is not implemented yet")

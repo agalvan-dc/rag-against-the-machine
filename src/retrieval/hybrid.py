@@ -20,7 +20,9 @@ def reciprocal_rank_fusion(
     *,
     rrf_k: int = DEFAULT_RRF_K,
     limit: int | None = None,
-) -> list[tuple[int, float]]: ...
+) -> list[tuple[int, float]]:
+    """Fuse ranked chunk-id lists with Reciprocal Rank Fusion."""
+    raise NotImplementedError("Bonus 2: hybrid retrieval is not implemented yet")
 
 
 def fuse_lexical_semantic(
@@ -29,4 +31,6 @@ def fuse_lexical_semantic(
     *,
     rrf_k: int = DEFAULT_RRF_K,
     limit: int | None = None,
-) -> list[tuple[int, float]]: ...
+) -> list[tuple[int, float]]:
+    """Combine lexical and semantic rankings into one ordered list."""
+    raise NotImplementedError("Bonus 2: hybrid retrieval is not implemented yet")

@@ -30,15 +30,21 @@ class SemanticIndex:
         *,
         batch_size: int = 32,
         device: str = "cpu",
-    ) -> None: ...
+    ) -> None:
+        raise NotImplementedError("Bonus 1: semantic index is not implemented yet")
 
-    def encode_texts(self, texts: list[str]) -> Any: ...
+    def encode_texts(self, texts: list[str]) -> Any:
+        raise NotImplementedError("Bonus 1: semantic index is not implemented yet")
 
-    def build(self, chunks: list[Chunk]) -> "SemanticIndex": ...
+    def build(self, chunks: list[Chunk]) -> "SemanticIndex":
+        raise NotImplementedError("Bonus 1: semantic index is not implemented yet")
 
-    def save(self, index_dir: str | Path) -> tuple[Path, Path]: ...
+    def save(self, index_dir: str | Path) -> tuple[Path, Path]:
+        raise NotImplementedError("Bonus 1: semantic index is not implemented yet")
 
     @classmethod
-    def load(cls, index_dir: str | Path) -> "SemanticIndex": ...
+    def load(cls, index_dir: str | Path) -> "SemanticIndex":
+        raise NotImplementedError("Bonus 1: semantic index is not implemented yet")
 
-    def search(self, query: str, k: int = 5) -> list[tuple[int, float]]: ...
+    def search(self, query: str, k: int = 5) -> list[tuple[int, float]]:
+        raise NotImplementedError("Bonus 1: semantic index is not implemented yet")

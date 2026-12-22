@@ -33,13 +33,17 @@ class IndexDelta:
     unchanged: list[str]
 
     @property
-    def has_changes(self) -> bool: ...
+    def has_changes(self) -> bool:
+        raise NotImplementedError(
+            "Bonus 3: incremental indexing is not implemented yet"
+        )
 
 
 def plan_incremental_update(
     manifest: IndexManifest,
     corpus_dir: str | Path,
-) -> IndexDelta: ...
+) -> IndexDelta:
+    raise NotImplementedError("Bonus 3: incremental indexing is not implemented yet")
 
 
 def apply_incremental_update(
@@ -48,4 +52,5 @@ def apply_incremental_update(
     corpus_dir: str | Path,
     index_dir: str | Path,
     max_chunk_size: int = 2000,
-) -> "IndexResult": ...
+) -> "IndexResult":
+    raise NotImplementedError("Bonus 3: incremental indexing is not implemented yet")

@@ -28,7 +28,8 @@ class QueryCache:
         *,
         enabled: bool = False,
         max_memory_items: int = 128,
-    ) -> None: ...
+    ) -> None:
+        raise NotImplementedError("Bonus 4: query caching is not implemented yet")
 
     def make_key(
         self,
@@ -37,12 +38,17 @@ class QueryCache:
         query: str,
         k: int,
         method: str,
-    ) -> str: ...
+    ) -> str:
+        raise NotImplementedError("Bonus 4: query caching is not implemented yet")
 
-    def get(self, key: str) -> list[MinimalSource] | None: ...
+    def get(self, key: str) -> list[MinimalSource] | None:
+        raise NotImplementedError("Bonus 4: query caching is not implemented yet")
 
-    def set(self, key: str, sources: list[MinimalSource]) -> None: ...
+    def set(self, key: str, sources: list[MinimalSource]) -> None:
+        raise NotImplementedError("Bonus 4: query caching is not implemented yet")
 
-    def clear(self) -> None: ...
+    def clear(self) -> None:
+        raise NotImplementedError("Bonus 4: query caching is not implemented yet")
 
-    def stats(self) -> dict[str, Any]: ...
+    def stats(self) -> dict[str, Any]:
+        raise NotImplementedError("Bonus 4: query caching is not implemented yet")

@@ -67,10 +67,14 @@ def test_build_context_uses_tokenizer_budget(tmp_path: Path) -> None:
     """Token budget should truncate using tokenizer ids when provided."""
 
     class _Tok:
-        def encode(self, text, add_special_tokens=False):
+        def encode(
+            self, text: str, add_special_tokens: bool = False
+        ) -> list[str]:
             return text.split()
 
-        def decode(self, ids, skip_special_tokens=True):
+        def decode(
+            self, ids: list[str], skip_special_tokens: bool = True
+        ) -> str:
             return " ".join(ids)
 
     (tmp_path / "a.txt").write_text(
