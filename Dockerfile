@@ -34,8 +34,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TOKENIZERS_PARALLELISM=false \
     PATH="/opt/venv/bin:$PATH"
 
-# libgomp1 is required by the PyTorch CPU wheels; findutils powers `make clean`
-# from inside the container; curl helps with the bonus HTTP API healthcheck.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
@@ -48,9 +46,6 @@ COPY --from=uv /uv /uvx /bin/
 
 WORKDIR /app
 
-# Dependency layer: only invalidated when pyproject.toml or uv.lock changes.
-# The `pdf` extra unlocks optional PDF/table ingestion; mandatory indexing never
-# imports it. --no-install-project keeps this layer independent from src/.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/cache/uv,sharing=locked \
     uv sync --frozen --all-groups --extra pdf --no-install-project

@@ -274,11 +274,13 @@ class Retriever:
         chunk_indices: list[int],
         loaded: LoadedIndex,
     ) -> list[float]:
-        """Compute cosine similarity between the query and cached chunk vectors."""
+        """Compute cosine similarity between query and cached chunk vectors."""
         if self._embeddings_loaded is not loaded:
             self._embeddings = {}
             self._embeddings_loaded = loaded
-        missing = [index for index in chunk_indices if index not in self._embeddings]
+        missing = [
+            index for index in chunk_indices if index not in self._embeddings
+        ]
         if missing:
             texts = [
                 loaded.chunks[index].text[: self.semantic_max_chars]
@@ -287,7 +289,10 @@ class Retriever:
             for index, vector in zip(missing, self._embed(texts)):
                 self._embeddings[index] = vector
         query_vector = self._embed([query])[0]
-        return [float(self._embeddings[index] @ query_vector) for index in chunk_indices]
+        return [
+            float(self._embeddings[index] @ query_vector)
+            for index in chunk_indices
+        ]
 
     def _apply_semantic(
         self,

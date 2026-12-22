@@ -102,22 +102,28 @@ class QwenGenerator:
         Must not crash on empty context/model oddities; return a controlled
         fallback answer when generation is empty or unavailable.
         """
+        tokenizer = None
+        try:
+            self.load()
+            tokenizer = self._tokenizer
+        except Exception:
+            tokenizer = None
+
         context = build_context(
             sources,
             project_root=project_root,
             max_total_tokens=self.config.max_context_tokens,
+            tokenizer=tokenizer,
         )
         if not context.snippets:
             return self._fallback_answer(query, context)
 
-        self.load()
-        assert self._tokenizer is not None
         try:
-            prompt = build_prompt_text(self._tokenizer, query, context)
+            prompt = build_prompt_text(tokenizer, query, context)
             answer = self.generate(prompt)
         except Exception:
             return self._fallback_answer(query, context)
 
-        if not answer.strip():
+        if not isinstance(answer, str) or not answer.strip():
             return self._fallback_answer(query, context)
         return answer.strip()

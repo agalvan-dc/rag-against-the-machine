@@ -61,3 +61,30 @@ def test_build_context_respects_per_source_char_cap(tmp_path: Path) -> None:
 
     assert len(context.snippets) == 1
     assert len(context.snippets[0].text) <= 4
+
+
+def test_build_context_uses_tokenizer_budget(tmp_path: Path) -> None:
+    """Token budget should truncate using tokenizer ids when provided."""
+
+    class _Tok:
+        def encode(self, text, add_special_tokens=False):
+            return text.split()
+
+        def decode(self, ids, skip_special_tokens=True):
+            return " ".join(ids)
+
+    (tmp_path / "a.txt").write_text(
+        "one two three four five six", encoding="utf-8"
+    )
+    source = MinimalSource(
+        file_path="a.txt", first_character_index=0, last_character_index=27
+    )
+    context = build_context(
+        [source],
+        project_root=tmp_path,
+        max_total_tokens=3,
+        tokenizer=_Tok(),
+    )
+    assert context.snippets[0].text == "one two three"
+    assert context.snippets[0].estimated_tokens == 3
+    assert context.truncated is False

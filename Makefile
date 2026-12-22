@@ -71,7 +71,8 @@ APP = uv run --no-sync --frozen python -m src
 #  Pipeline defaults (override on the command line)                           #
 # --------------------------------------------------------------------------- #
 MAX_CHUNK_SIZE ?= 2000
-K              ?= 10
+K              ?= 5
+Q              ?= How does tensor parallelism work in vLLM?
 SCOPE          ?= UnansweredQuestions
 DATASET        ?= data/datasets/UnansweredQuestions/dataset_docs_public.json
 SR             ?= data/output/search_results/$(SCOPE)/dataset_docs_public.json
@@ -151,9 +152,10 @@ help: ## Show this help
 	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make index' 'Index the corpus inside Docker'
 	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make model-list' 'Show model presets; make model-search QUERY="Qwen3"'
 	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make rm' 'Clear $(HF_CACHE) and re-download the selected models'
-	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make search' 'Q="How to configure the OpenAI server?" K=5'
-	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make search-dataset' 'DATASET=... K=10 SCOPE=UnansweredQuestions'
-	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make serve' 'Start the optional local HTTP API'
+	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make search' 'Q="How does tensor parallelism work in vLLM?" K=5'
+	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make answer' 'Q="How does tensor parallelism work in vLLM?" K=5'
+	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make search-dataset' 'DATASET=... K=5 SCOPE=UnansweredQuestions'
+	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make serve' 'Start the optional local HTTP API (BIND/PORT)'
 	@printf '  $(YELLOW)%-18s$(RESET) %s\n' 'make test' 'TEST_ARGS="-k retrieval" for a colourful, filtered suite'
 	@printf '\nSet V=1 to echo the raw commands.\n'
 
@@ -514,13 +516,6 @@ shell: image ## Open a bash shell inside the container
 	$(AT)mkdir -p "$(HF_CACHE)" "$(UV_CACHE)"
 	$(AT)$(DOCKER) run -it $(DOCKER_RUN_FLAGS) --entrypoint /bin/bash $(IMAGE)
 
-# Compatibility aliases kept for the README and muscle memory.
-docker-run: run ## Alias for run
-docker-debug: debug ## Alias for debug
-docker-shell: shell ## Alias for shell
-docker-lint: lint ## Alias for lint
-docker-test: test ## Alias for test
-
 # --------------------------------------------------------------------------- #
 #  Destructive cleanup                                                        #
 # --------------------------------------------------------------------------- #
@@ -543,5 +538,4 @@ fclean: image ## clean + remove index, outputs and the Docker image
 	inspect-chunks search search-dataset search-docs search-code answer \
 	answer-dataset evaluate serve stop pipeline compose-up compose-down \
 	compose-logs compose-index compose-config test test-live test-fast test-index \
-	test-bonus coverage shell docker-run docker-debug docker-shell \
-	docker-lint docker-test fclean
+	test-bonus coverage shell fclean

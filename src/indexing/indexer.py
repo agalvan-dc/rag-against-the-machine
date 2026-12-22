@@ -87,7 +87,7 @@ class Indexer:
         workers: int | None = None,
         tokenizer: Tokenizer | None = None,
         k1: float = 1.5,
-        b: float = 0.75,
+        b: float = 0.5,
     ) -> None:
         if not 1 <= max_chunk_size <= MAX_CHUNK_SIZE:
             raise ValueError(

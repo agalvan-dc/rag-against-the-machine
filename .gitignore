@@ -1,4 +1,3 @@
-# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -9,7 +8,6 @@ venv/
 env/
 ENV/
 
-# Tooling caches
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
@@ -18,14 +16,11 @@ ENV/
 htmlcov/
 coverage.xml
 
-# Build artifacts
 build/
 dist/
 *.egg-info/
 .eggs/
 
-# Generated project data (see make setup-data)
-#data/raw/
 data/processed/
 data/output/
 data/datasets/
@@ -35,25 +30,22 @@ data/datasets/
 *.sqlite
 *.sqlite3
 
-# Models and caches
 .cache/
 /models/
 *.bin
 *.safetensors
 *.gguf
 
-# Local configuration
 .env
 .env.*
 !.env.example
+.agent-state.json
 
-# OS / editor
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
 
-# Temporary files
 *.tmp
 *.log
 profile.out

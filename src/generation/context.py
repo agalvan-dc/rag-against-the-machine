@@ -2,9 +2,10 @@
 
 Re-reads each half-open span from disk with the same UTF-8
 ``errors="replace"`` policy used during indexing, numbers the snippets and
-packs them into the token budget of Qwen3-0.6B (truncation is by tokens, never
-by characters). Keeps the mapping from each numbered snippet back to its
-``MinimalSource`` so citations stay valid.
+packs them into the token budget of Qwen3-0.6B. When a Hugging Face tokenizer
+is provided, token counts and truncation are exact; otherwise a deterministic
+character estimate is used. Keeps the mapping from each numbered snippet back
+to its ``MinimalSource`` so citations stay valid.
 
 Must never read the ground-truth answer or the AnsweredQuestions datasets.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from src.models import MinimalSource
 from src.utils.io import read_text
@@ -46,6 +48,39 @@ def _estimate_tokens(text: str) -> int:
     if not text:
         return 0
     return max(1, (len(text) + 3) // 4)
+
+
+def _count_tokens(text: str, tokenizer: Any | None) -> int:
+    if not text:
+        return 0
+    if tokenizer is None:
+        return _estimate_tokens(text)
+    encode = getattr(tokenizer, "encode", None)
+    if encode is None:
+        return _estimate_tokens(text)
+    try:
+        ids = encode(text, add_special_tokens=False)
+    except TypeError:
+        ids = encode(text)
+    return max(0, len(ids))
+
+
+def _truncate_to_tokens(text: str, max_tokens: int, tokenizer: Any | None) -> str:
+    if max_tokens <= 0 or not text:
+        return ""
+    if tokenizer is None:
+        return text[: max(1, max_tokens * 4)]
+    encode = getattr(tokenizer, "encode", None)
+    decode = getattr(tokenizer, "decode", None)
+    if encode is None or decode is None:
+        return text[: max(1, max_tokens * 4)]
+    try:
+        ids = list(encode(text, add_special_tokens=False))
+    except TypeError:
+        ids = list(encode(text))
+    if len(ids) <= max_tokens:
+        return text
+    return str(decode(ids[:max_tokens], skip_special_tokens=True)).strip()
 
 
 def read_source_text(
@@ -86,11 +121,13 @@ def build_context(
     project_root: str | Path = ".",
     max_chars_per_source: int = DEFAULT_MAX_CONTEXT_CHARS,
     max_total_tokens: int | None = None,
+    tokenizer: Any | None = None,
 ) -> BuiltContext:
     """Read sources, number them, and pack them into a context budget.
 
-    Truncation must be token-based when a tokenizer/budget is used; never cut a
-    UTF-8 string in the middle arbitrarily when a token boundary is known.
+    Truncation is token-based when a tokenizer or budget is provided. When a
+    tokenizer is available its token ids define the cut boundary; otherwise a
+    deterministic character estimate is used as a safe fallback.
     """
     if max_total_tokens is not None and max_total_tokens < 0:
         raise ValueError("max_total_tokens must be non-negative.")
@@ -111,23 +148,37 @@ def build_context(
             truncated = True
             continue
 
-        estimated_tokens = _estimate_tokens(text)
+        token_count = _count_tokens(text, tokenizer)
         if (
             max_total_tokens is not None
             and snippets
-            and total_estimated_tokens + estimated_tokens > max_total_tokens
+            and total_estimated_tokens + token_count > max_total_tokens
         ):
+            remaining = max_total_tokens - total_estimated_tokens
+            if remaining > 0:
+                text = _truncate_to_tokens(text, remaining, tokenizer)
+                token_count = _count_tokens(text, tokenizer)
+                if text:
+                    snippets.append(
+                        ContextSnippet(
+                            index=number,
+                            source=source,
+                            text=text,
+                            char_count=len(text),
+                            estimated_tokens=token_count,
+                        )
+                    )
+                    total_chars += len(text)
+                    total_estimated_tokens += token_count
             truncated = True
             break
         if (
             max_total_tokens is not None
-            and estimated_tokens > max_total_tokens
+            and token_count > max_total_tokens
             and not snippets
         ):
-            # Keep a deterministic safe prefix by characters, then re-estimate.
-            approx_chars = max(1, max_total_tokens * 4)
-            text = text[:approx_chars]
-            estimated_tokens = _estimate_tokens(text)
+            text = _truncate_to_tokens(text, max_total_tokens, tokenizer)
+            token_count = _count_tokens(text, tokenizer)
             truncated = True
 
         snippet = ContextSnippet(
@@ -135,7 +186,7 @@ def build_context(
             source=source,
             text=text,
             char_count=len(text),
-            estimated_tokens=estimated_tokens,
+            estimated_tokens=token_count,
         )
         snippets.append(snippet)
         total_chars += snippet.char_count

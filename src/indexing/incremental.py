@@ -10,3 +10,42 @@ and produce the same result.
 
 Used by: ``src.indexing.indexer`` and ``tests.test_incremental``.
 """
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from src.indexing.manifest import IndexManifest
+
+if TYPE_CHECKING:
+    from src.indexing.indexer import IndexResult
+
+
+@dataclass(frozen=True, slots=True)
+class IndexDelta:
+    """File-level changes between a manifest and the current corpus."""
+
+    added: list[str]
+    modified: list[str]
+    deleted: list[str]
+    unchanged: list[str]
+
+    @property
+    def has_changes(self) -> bool: ...
+
+
+def plan_incremental_update(
+    manifest: IndexManifest,
+    corpus_dir: str | Path,
+) -> IndexDelta: ...
+
+
+def apply_incremental_update(
+    *,
+    manifest: IndexManifest,
+    corpus_dir: str | Path,
+    index_dir: str | Path,
+    max_chunk_size: int = 2000,
+) -> "IndexResult": ...

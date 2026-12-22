@@ -155,7 +155,7 @@ class BM25Index:
         avgdl: Mean chunk length in tokens.
     """
 
-    def __init__(self, *, k1: float = 1.5, b: float = 0.75) -> None:
+    def __init__(self, *, k1: float = 1.5, b: float = 0.5) -> None:
         """Validate the ranking parameters and start with an empty index."""
         if not math.isfinite(k1) or k1 <= 0.0:
             raise ValueError("k1 must be finite and greater than 0.")
@@ -238,7 +238,7 @@ class BM25Index:
         tokenizer: Tokenizer,
         *,
         k1: float = 1.5,
-        b: float = 0.75,
+        b: float = 0.5,
     ) -> BM25Index:
         """Build an index by tokenising chunks with the shared tokenizer.
 

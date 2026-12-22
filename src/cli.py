@@ -53,7 +53,7 @@ class RagCLI:
         index_dir: str = DEFAULT_INDEX_DIR,
         workers: int | None = None,
         k1: float = 1.5,
-        b: float = 0.75,
+        b: float = 0.5,
     ) -> str:
         """Build the persisted index and return a readable summary.
 
@@ -523,3 +523,14 @@ class RagCLI:
             k=k,
             max_files=max_files,
         )
+
+    def serve(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8000,
+        index_dir: str = DEFAULT_INDEX_DIR,
+    ) -> None:
+        """Start the optional local HTTP API (bonus 5)."""
+        from src.api import serve as _serve
+
+        _serve(host=host, port=port, index_dir=index_dir)

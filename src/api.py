@@ -15,3 +15,37 @@ The API is opt-in and must not affect the mandatory CLI behaviour.
 
 Used by: ``src.cli`` (``serve`` command) and ``tests.test_api``.
 """
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.config import DEFAULT_INDEX_DIR
+
+
+def create_app(
+    *,
+    index_dir: str = DEFAULT_INDEX_DIR,
+    model_name: str = "Qwen/Qwen3-0.6B",
+) -> Any:
+    """Create the FastAPI application (lazy import, optional dependency)."""
+    ...
+
+
+def health() -> dict[str, object]: ...
+
+
+def search_endpoint(query: str, k: int = 5) -> dict[str, object]: ...
+
+
+def answer_endpoint(query: str, k: int = 5) -> dict[str, object]: ...
+
+
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    *,
+    index_dir: str = DEFAULT_INDEX_DIR,
+) -> None:
+    """Run the local API server (uvicorn)."""
+    ...
